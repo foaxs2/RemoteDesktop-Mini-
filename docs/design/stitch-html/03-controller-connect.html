@@ -1,0 +1,216 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RemoteDesktop Mini — Kết nối Controller</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="048444bd241da63c===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#2563EB',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#1D4ED8',
+        'primary-container': '#EFF6FF',
+        'on-primary-container': '#1E40AF',
+        'secondary': '#475569',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F1F5F9',
+        'on-secondary-container': '#334155',
+        'background': '#F8FAFC',
+        'on-background': '#0F172A',
+        'surface': '#FFFFFF',
+        'surface-subtle': '#F1F5F9',
+        'on-surface': '#0F172A',
+        'on-surface-variant': '#475569',
+        'outline': '#94A3B8',
+        'outline-variant': '#E2E8F0',
+        'success': '#15803D',
+        'success-hover': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#166534',
+        'live-dot': '#22C55E',
+        'warning': '#D97706',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#92400E',
+        'error': '#B91C1C',
+        'error-hover': '#991B1B',
+        'on-error': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-xl': ['28px', { lineHeight: '34px', letterSpacing: '3px', fontWeight: '700' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface-subtle text-on-background font-body antialiased">
+
+  <!-- Desktop Stage -->
+  <div class="min-h-screen w-full flex items-center justify-center p-page-margin">
+
+    <!-- 1000x640 Controller Connection Workspace -->
+    <div style="width: 1000px; min-height: 640px;" class="bg-background border border-outline-variant rounded-lg p-gutter-xl flex items-center justify-center gap-gutter-lg">
+
+      <!-- 1. Left Dialog: Connect Form (440px wide) -->
+      <section style="width: 440px;" aria-label="Biểu mẫu kết nối tới máy Host" class="bg-surface border border-outline-variant rounded-lg shadow-sm overflow-hidden flex flex-col shrink-0">
+        <!-- Subtle Windows 11 Dialog Title Bar -->
+        <div class="flex items-center justify-between px-gutter-md py-gutter-xs border-b border-outline-variant bg-background">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">RemoteDesktop Mini · Controller</span>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Đóng hộp thoại" class="inline-flex items-center justify-center w-7 h-7 rounded-sm text-on-surface-variant hover:bg-surface-subtle hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-base" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <div class="p-gutter-lg flex flex-col gap-gutter-md">
+          <!-- Dialog Header -->
+          <header class="flex items-center gap-gutter-sm">
+            <div class="w-9 h-9 rounded bg-primary-container text-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-xl" aria-hidden="true">lan</span>
+            </div>
+            <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface text-balance">Kết nối tới máy Host</h1>
+          </header>
+
+          <!-- Form Body -->
+          <form class="flex flex-col gap-gutter-md" onsubmit="return false;">
+            <!-- Input 1: Địa chỉ IP máy Host -->
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="host-ip-input" data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface">Địa chỉ IP máy Host</label>
+              <input id="host-ip-input" type="text" value="192.168.1.10" class="w-full rounded border border-outline-variant bg-surface px-3 py-2 font-mono text-body-md text-on-surface tabular-nums focus:border-primary focus:ring-1 focus:ring-primary">
+              <p data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Cổng mặc định: 5000 (LAN / Wi-Fi)</p>
+            </div>
+
+            <!-- Input 2: Mật khẩu phiên (6 ký tự) -->
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="session-password-input" data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface">Mật khẩu phiên (6 ký tự)</label>
+              <input id="session-password-input" type="text" value="A7K9Q2" maxlength="6" class="w-full rounded border border-outline-variant bg-surface px-3 py-2 font-mono text-mono-lg text-on-surface tabular-nums focus:border-primary focus:ring-1 focus:ring-primary">
+            </div>
+
+            <!-- Checkbox: Ghi nhớ địa chỉ IP lần sau -->
+            <label class="inline-flex items-center gap-gutter-sm cursor-pointer select-none">
+              <input type="checkbox" checked class="w-4 h-4 rounded-sm border-outline text-primary focus:ring-primary">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface">Ghi nhớ địa chỉ IP lần sau</span>
+            </label>
+
+            <!-- Action Buttons -->
+            <div class="flex flex-col gap-gutter-sm pt-gutter-xs">
+              <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change">
+                <span class="material-symbols-outlined text-lg" aria-hidden="true">link</span>
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Kết nối</span>
+              </button>
+
+              <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-surface text-on-surface border border-outline-variant hover:bg-surface-subtle hover:border-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Quay lại</span>
+              </button>
+            </div>
+
+            <!-- Inline Subtle Status Line -->
+            <div role="status" class="flex items-center justify-center gap-gutter-sm pt-gutter-xs text-on-surface-variant">
+              <svg class="w-4 h-4 text-primary animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" class="opacity-25" style="transform-box: fill-box; transform-origin: center;"></circle>
+                <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="transform-box: fill-box; transform-origin: center;"></path>
+              </svg>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Đang chờ chủ máy xác nhận...</span>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- 2. Right Dialog: First-Time TLS Fingerprint Verification Modal (480px wide) -->
+      <section style="width: 480px;" role="dialog" aria-label="Xác nhận chứng chỉ bảo mật" class="bg-surface border border-outline-variant rounded-lg shadow-md overflow-hidden flex flex-col shrink-0">
+        <!-- Subtle Windows 11 Dialog Title Bar -->
+        <div class="flex items-center justify-between px-gutter-md py-gutter-xs border-b border-outline-variant bg-background">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Xác thực bảo mật TLS</span>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Đóng hộp thoại" class="inline-flex items-center justify-center w-7 h-7 rounded-sm text-on-surface-variant hover:bg-surface-subtle hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-base" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <div class="p-gutter-lg flex flex-col gap-gutter-md">
+          <!-- Shield Icon + Title -->
+          <header class="flex items-start gap-gutter-md">
+            <div class="w-11 h-11 rounded bg-primary-container text-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-2xl" aria-hidden="true">verified_user</span>
+            </div>
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface text-balance">Xác nhận chứng chỉ bảo mật (Lần đầu kết nối)</h2>
+          </header>
+
+          <!-- Short Warning Text -->
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant text-pretty">Đối chiếu mã vân tay SHA-256 bên dưới với màn hình máy Host 192.168.1.10 trước khi tin cậy.</p>
+
+          <!-- Highlighted Monospace Code Box -->
+          <div class="bg-primary-container border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-primary-container">Vân tay SHA-256</span>
+            <code data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-primary-container tabular-nums break-all">3F:8A:1C:92:E4:0B:77:51:A9:12:4C:80:99:F1:D4:7B</code>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="grid grid-cols-2 gap-gutter-sm pt-gutter-sm">
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-2.5 rounded bg-surface text-on-surface border border-outline-variant hover:bg-surface-subtle hover:border-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change whitespace-nowrap">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Hủy kết nối</span>
+            </button>
+            <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-2.5 rounded bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change whitespace-nowrap">
+              <span class="material-symbols-outlined text-lg" aria-hidden="true">check_circle</span>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Tin cậy &amp; Tiếp tục</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+
+
+</body></html>

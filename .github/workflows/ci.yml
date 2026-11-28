@@ -1,0 +1,38 @@
+name: Build & Test (.NET 8 Windows)
+
+on:
+  push:
+    branches: [ main, develop, 'release/**' ]
+  pull_request:
+    branches: [ main, develop, 'release/**' ]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Check for forbidden secret/certificate files
+        shell: pwsh
+        run: |
+          $forbidden = Get-ChildItem -Recurse -Include *.pfx,*.p12,*.jks,known_hosts.json,appsettings.local.json -ErrorAction SilentlyContinue
+          if ($forbidden) {
+            Write-Error "Phát hiện file bí mật/chứng chỉ bị commit vào repo: $($forbidden.FullName -join ', ')"
+            exit 1
+          }
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore RemoteDesktopMini.sln
+
+      - name: Build solution
+        run: dotnet build RemoteDesktopMini.sln --configuration Release --no-restore
+
+      - name: Run xUnit tests
+        run: dotnet test RemoteDesktopMini.sln --configuration Release --no-build --verbosity normal

@@ -1,0 +1,399 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RemoteDesktop Mini — Bảng công cụ tiện ích</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="048444bd241da63c===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#2563EB',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#1D4ED8',
+        'primary-container': '#EFF6FF',
+        'on-primary-container': '#1E40AF',
+        'secondary': '#475569',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F1F5F9',
+        'on-secondary-container': '#334155',
+        'background': '#F8FAFC',
+        'on-background': '#0F172A',
+        'surface': '#FFFFFF',
+        'surface-subtle': '#F1F5F9',
+        'on-surface': '#0F172A',
+        'on-surface-variant': '#475569',
+        'outline': '#94A3B8',
+        'outline-variant': '#E2E8F0',
+        'success': '#15803D',
+        'success-hover': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#166534',
+        'live-dot': '#22C55E',
+        'warning': '#D97706',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#92400E',
+        'error': '#B91C1C',
+        'error-hover': '#991B1B',
+        'on-error': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-xl': ['28px', { lineHeight: '34px', letterSpacing: '3px', fontWeight: '700' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface-subtle text-on-background font-body antialiased">
+
+  <!-- Desktop Showcase Stage -->
+  <div class="min-h-screen w-full flex items-center justify-center p-gutter-md">
+
+    <!-- 1400x760 Three-Panel Utility Showcase -->
+    <main style="max-width: 1400px; width: 100%; min-height: 760px;" class="bg-background border border-outline-variant rounded-lg p-gutter-lg grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-stretch">
+
+      <!-- 1. Panel A — Quản lý tiến trình (Host) -->
+      <section aria-label="Quản lý tiến trình (Host)" class="bg-surface border border-outline-variant rounded-lg shadow-sm flex flex-col overflow-hidden h-full">
+        <!-- Window Title Bar -->
+        <header class="px-gutter-md py-2.5 border-b border-outline-variant bg-surface flex items-center justify-between gap-gutter-sm">
+          <div class="flex items-center gap-gutter-sm min-w-0">
+            <div class="w-7 h-7 rounded bg-primary-container text-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-base" aria-hidden="true">memory</span>
+            </div>
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface truncate">Quản lý tiến trình (Host)</h2>
+          </div>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Đóng bảng tiến trình" class="inline-flex items-center justify-center w-7 h-7 rounded-sm text-on-surface-variant hover:bg-surface-subtle hover:text-on-surface transition-colors duration-state-change ease-state-change shrink-0">
+            <span class="material-symbols-outlined text-base" aria-hidden="true">close</span>
+          </button>
+        </header>
+
+        <!-- Search Bar + Refresh -->
+        <div class="p-gutter-md border-b border-outline-variant flex items-center gap-gutter-sm bg-background">
+          <div class="relative flex-1">
+            <span class="material-symbols-outlined text-base text-on-surface-variant absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true">search</span>
+            <input type="text" placeholder="Tìm theo tên tiến trình..." aria-label="Tìm theo tên tiến trình" class="w-full pl-8 pr-3 py-1.5 rounded border border-outline-variant bg-surface font-body text-body-sm text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary">
+          </div>
+          <button data-component-id="button-panel-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded bg-surface border border-outline-variant text-on-surface hover:bg-surface-subtle hover:border-outline transition-colors duration-state-change ease-state-change shrink-0 whitespace-nowrap">
+            <span class="material-symbols-outlined text-base text-on-surface-variant" aria-hidden="true">refresh</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Làm mới</span>
+          </button>
+        </div>
+
+        <!-- DataGrid Table -->
+        <div class="flex-1 overflow-auto">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-surface-subtle border-b border-outline-variant sticky top-0">
+              <tr>
+                <th class="px-gutter-md py-2 font-label text-label-sm text-on-surface-variant">
+                  <span data-design-text-token="label-sm">PID</span>
+                </th>
+                <th class="px-gutter-md py-2 font-label text-label-sm text-on-surface-variant">
+                  <span data-design-text-token="label-sm">Tên tiến trình</span>
+                </th>
+                <th class="px-gutter-md py-2 font-label text-label-sm text-on-surface-variant text-right whitespace-nowrap">
+                  <span data-design-text-token="label-sm">Bộ nhớ (MB)</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-outline-variant">
+              <tr class="hover:bg-background transition-colors duration-state-change">
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface-variant tabular-nums">
+                  <span data-design-text-token="mono-sm">1482</span>
+                </td>
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface">
+                  <span data-design-text-token="mono-sm">explorer.exe</span>
+                </td>
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface text-right tabular-nums">
+                  <span data-design-text-token="mono-sm">84.2</span>
+                </td>
+              </tr>
+              <!-- Selected Row -->
+              <tr class="bg-primary-container">
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-primary-container tabular-nums">
+                  <span data-design-text-token="mono-sm">4120</span>
+                </td>
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-primary-container">
+                  <span data-design-text-token="mono-sm">chrome.exe</span>
+                </td>
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-primary-container text-right tabular-nums">
+                  <span data-design-text-token="mono-sm">412.6</span>
+                </td>
+              </tr>
+              <tr class="hover:bg-background transition-colors duration-state-change">
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface-variant tabular-nums">
+                  <span data-design-text-token="mono-sm">6844</span>
+                </td>
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface">
+                  <span data-design-text-token="mono-sm">notepad.exe</span>
+                </td>
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface text-right tabular-nums">
+                  <span data-design-text-token="mono-sm">14.8</span>
+                </td>
+              </tr>
+              <tr class="hover:bg-background transition-colors duration-state-change">
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface-variant tabular-nums">
+                  <span data-design-text-token="mono-sm">2048</span>
+                </td>
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface">
+                  <span data-design-text-token="mono-sm">dwm.exe</span>
+                </td>
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface text-right tabular-nums">
+                  <span data-design-text-token="mono-sm">62.4</span>
+                </td>
+              </tr>
+              <tr class="hover:bg-background transition-colors duration-state-change">
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface-variant tabular-nums">
+                  <span data-design-text-token="mono-sm">5312</span>
+                </td>
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface">
+                  <span data-design-text-token="mono-sm">RemoteDesktopMini.exe</span>
+                </td>
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface text-right tabular-nums">
+                  <span data-design-text-token="mono-sm">48.1</span>
+                </td>
+              </tr>
+              <tr class="hover:bg-background transition-colors duration-state-change">
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface-variant tabular-nums">
+                  <span data-design-text-token="mono-sm">1092</span>
+                </td>
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface">
+                  <span data-design-text-token="mono-sm">svchost.exe</span>
+                </td>
+                <td class="px-gutter-md py-2.5 font-mono text-mono-sm text-on-surface text-right tabular-nums">
+                  <span data-design-text-token="mono-sm">29.5</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Bottom Bar with Red Danger Button -->
+        <footer class="p-gutter-md border-t border-outline-variant bg-background flex items-center justify-between gap-gutter-sm">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">Đã chọn: PID 4120</span>
+          <button data-component-id="button-kill" data-component-type="button" data-component-variant="destructive" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-3 py-2 rounded bg-error hover:bg-error-hover text-on-error transition-colors duration-state-change ease-state-change whitespace-nowrap">
+            <span class="material-symbols-outlined text-base" aria-hidden="true">cancel</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Kết thúc tiến trình (Kill)</span>
+          </button>
+        </footer>
+      </section>
+
+      <!-- 2. Panel B — Truyền tệp tin (Kênh 5002) -->
+      <section aria-label="Truyền tệp tin (Kênh 5002)" class="bg-surface border border-outline-variant rounded-lg shadow-sm flex flex-col overflow-hidden h-full">
+        <!-- Window Title Bar -->
+        <header class="px-gutter-md py-2.5 border-b border-outline-variant bg-surface flex items-center justify-between gap-gutter-sm">
+          <div class="flex items-center gap-gutter-sm min-w-0">
+            <div class="w-7 h-7 rounded bg-primary-container text-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-base" aria-hidden="true">folder_shared</span>
+            </div>
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface truncate">Truyền tệp tin (Kênh 5002)</h2>
+          </div>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Đóng bảng truyền tệp" class="inline-flex items-center justify-center w-7 h-7 rounded-sm text-on-surface-variant hover:bg-surface-subtle hover:text-on-surface transition-colors duration-state-change ease-state-change shrink-0">
+            <span class="material-symbols-outlined text-base" aria-hidden="true">close</span>
+          </button>
+        </header>
+
+        <!-- Two Tabs -->
+        <div role="tablist" class="px-gutter-md pt-gutter-sm border-b border-outline-variant bg-background flex items-center gap-gutter-md">
+          <button role="tab" aria-selected="false" type="button" class="pb-2.5 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface transition-colors duration-state-change whitespace-nowrap">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Gửi file lên Host</span>
+          </button>
+          <button role="tab" aria-selected="true" type="button" class="pb-2.5 border-b-2 border-primary text-primary whitespace-nowrap">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Tải file từ thư mục chia sẻ</span>
+          </button>
+        </div>
+
+        <!-- File List -->
+        <div class="flex-1 divide-y divide-outline-variant overflow-auto">
+          <div class="px-gutter-md py-3 flex items-center justify-between gap-gutter-sm hover:bg-background transition-colors duration-state-change">
+            <div class="flex items-center gap-gutter-sm min-w-0">
+              <span class="material-symbols-outlined text-xl text-error shrink-0" aria-hidden="true">picture_as_pdf</span>
+              <div class="flex flex-col min-w-0">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface truncate">baocao_doan.pdf</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">20.4 MB · 27/11 14:01</span>
+              </div>
+            </div>
+            <button data-component-id="button-download-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Tải baocao_doan.pdf" class="inline-flex items-center justify-center w-8 h-8 rounded border border-outline-variant bg-surface text-primary hover:bg-primary-container transition-colors duration-state-change shrink-0">
+              <span class="material-symbols-outlined text-lg" aria-hidden="true">download</span>
+            </button>
+          </div>
+
+          <div class="px-gutter-md py-3 flex items-center justify-between gap-gutter-sm hover:bg-background transition-colors duration-state-change">
+            <div class="flex items-center gap-gutter-sm min-w-0">
+              <span class="material-symbols-outlined text-xl text-warning shrink-0" aria-hidden="true">folder_zip</span>
+              <div class="flex flex-col min-w-0">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface truncate">setup_lan_driver.zip</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">48.2 MB · 26/11 09:40</span>
+              </div>
+            </div>
+            <button data-component-id="button-download-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Tải setup_lan_driver.zip" class="inline-flex items-center justify-center w-8 h-8 rounded border border-outline-variant bg-surface text-primary hover:bg-primary-container transition-colors duration-state-change shrink-0">
+              <span class="material-symbols-outlined text-lg" aria-hidden="true">download</span>
+            </button>
+          </div>
+
+          <div class="px-gutter-md py-3 flex items-center justify-between gap-gutter-sm hover:bg-background transition-colors duration-state-change">
+            <div class="flex items-center gap-gutter-sm min-w-0">
+              <span class="material-symbols-outlined text-xl text-on-surface-variant shrink-0" aria-hidden="true">description</span>
+              <div class="flex flex-col min-w-0">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface truncate">network_log_2711.txt</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">1.8 MB · 27/11 13:55</span>
+              </div>
+            </div>
+            <button data-component-id="button-download-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Tải network_log_2711.txt" class="inline-flex items-center justify-center w-8 h-8 rounded border border-outline-variant bg-surface text-primary hover:bg-primary-container transition-colors duration-state-change shrink-0">
+              <span class="material-symbols-outlined text-lg" aria-hidden="true">download</span>
+            </button>
+          </div>
+
+          <div class="px-gutter-md py-3 flex items-center justify-between gap-gutter-sm hover:bg-background transition-colors duration-state-change">
+            <div class="flex items-center gap-gutter-sm min-w-0">
+              <span class="material-symbols-outlined text-xl text-primary shrink-0" aria-hidden="true">article</span>
+              <div class="flex flex-col min-w-0">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface truncate">huong_dan_tls.docx</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums">3.4 MB · 25/11 16:20</span>
+              </div>
+            </div>
+            <button data-component-id="button-download-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Tải huong_dan_tls.docx" class="inline-flex items-center justify-center w-8 h-8 rounded border border-outline-variant bg-surface text-primary hover:bg-primary-container transition-colors duration-state-change shrink-0">
+              <span class="material-symbols-outlined text-lg" aria-hidden="true">download</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Active Transfer Progress Card at Bottom -->
+        <footer class="p-gutter-md border-t border-outline-variant bg-background">
+          <div class="bg-surface border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface font-semibold truncate tabular-nums">baocao_doan.pdf (20.4 MB)</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-primary font-semibold tabular-nums">68%</span>
+            </div>
+
+            <!-- Blue Progress Bar at 68% -->
+            <div class="w-full h-2 rounded-full bg-surface-subtle overflow-hidden" role="progressbar" aria-valuenow="68" aria-valuemin="0" aria-valuemax="100">
+              <div style="width: 68%;" class="h-full bg-primary rounded-full"></div>
+            </div>
+
+            <div class="flex items-center justify-between gap-gutter-sm pt-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Đang kiểm tra SHA-256...</span>
+              <button data-component-id="button-panel-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center px-3 py-1.5 rounded bg-surface border border-outline-variant text-on-surface hover:bg-surface-subtle hover:border-outline transition-colors duration-state-change ease-state-change whitespace-nowrap">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm">Hủy</span>
+              </button>
+            </div>
+          </div>
+        </footer>
+      </section>
+
+      <!-- 3. Panel C — Trò chuyện phiên (Chat) -->
+      <section aria-label="Trò chuyện phiên (Chat)" class="bg-surface border border-outline-variant rounded-lg shadow-sm flex flex-col overflow-hidden h-full">
+        <!-- Window Title Bar -->
+        <header class="px-gutter-md py-2.5 border-b border-outline-variant bg-surface flex items-center justify-between gap-gutter-sm">
+          <div class="flex items-center gap-gutter-sm min-w-0">
+            <div class="w-7 h-7 rounded bg-primary-container text-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-base" aria-hidden="true">chat_bubble_outline</span>
+            </div>
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface truncate">Trò chuyện phiên (Chat)</h2>
+          </div>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Đóng bảng trò chuyện" class="inline-flex items-center justify-center w-7 h-7 rounded-sm text-on-surface-variant hover:bg-surface-subtle hover:text-on-surface transition-colors duration-state-change ease-state-change shrink-0">
+            <span class="material-symbols-outlined text-base" aria-hidden="true">close</span>
+          </button>
+        </header>
+
+        <!-- Clean Message Feed -->
+        <div class="flex-1 p-gutter-md flex flex-col gap-gutter-md overflow-auto bg-background">
+          <!-- Host Bubble (Left) -->
+          <div class="flex flex-col items-start gap-gutter-xs max-w-[85%]">
+            <div class="bg-surface border border-outline-variant rounded-lg px-3 py-2 text-on-surface">
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-pretty">Chào bạn, mình đã mở thư mục Shared trên máy Host rồi nhé.</p>
+            </div>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums px-1">Host · 14:03</span>
+          </div>
+
+          <!-- Controller Bubble (Right) -->
+          <div class="flex flex-col items-end gap-gutter-xs max-w-[85%] self-end">
+            <div class="bg-primary-container border border-outline-variant rounded-lg px-3 py-2 text-on-primary-container">
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-pretty">Ok, mình đang tải file baocao_doan.pdf qua kênh 5002.</p>
+            </div>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums px-1">Controller · 14:04</span>
+          </div>
+
+          <!-- Host Bubble (Left) -->
+          <div class="flex flex-col items-start gap-gutter-xs max-w-[85%]">
+            <div class="bg-surface border border-outline-variant rounded-lg px-3 py-2 text-on-surface">
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-pretty">File đã có mã kiểm tra SHA-256, tải xong bạn xem giúp mình.</p>
+            </div>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums px-1">Host · 14:04</span>
+          </div>
+
+          <!-- Controller Bubble (Right) -->
+          <div class="flex flex-col items-end gap-gutter-xs max-w-[85%] self-end">
+            <div class="bg-primary-container border border-outline-variant rounded-lg px-3 py-2 text-on-primary-container">
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-pretty">Đã rõ, xong mình sẽ đóng phiên kết nối.</p>
+            </div>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant tabular-nums px-1">Controller · 14:05</span>
+          </div>
+        </div>
+
+        <!-- Bottom Text Input + Blue Send Button -->
+        <footer class="p-gutter-md border-t border-outline-variant bg-surface flex items-center gap-gutter-sm">
+          <input type="text" placeholder="Nhập tin nhắn..." aria-label="Nhập tin nhắn" class="flex-1 rounded border border-outline-variant bg-background px-3 py-2 font-body text-body-sm text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary">
+          <button data-component-id="button-send" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-2 rounded bg-primary hover:bg-primary-hover text-on-primary transition-colors duration-state-change ease-state-change shrink-0 whitespace-nowrap">
+            <span class="material-symbols-outlined text-base" aria-hidden="true">send</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Gửi</span>
+          </button>
+        </footer>
+      </section>
+
+    </main>
+  </div>
+
+
+
+</body></html>

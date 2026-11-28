@@ -1,0 +1,21 @@
+# .NET / Visual Studio / Rider / VS Code
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.cache
+TestResults/
+publish/
+
+# Bảo mật & dữ liệu cục bộ của RemoteDesktopMini (CẤM COMMIT)
+*.pfx
+*.p12
+*.jks
+*.cer
+*.key
+known_hosts.json
+appsettings.local.json
+logs/
+*.log

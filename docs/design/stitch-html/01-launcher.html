@@ -1,0 +1,204 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RemoteDesktop Mini — Launcher</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="048444bd241da63c===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#2563EB',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#1D4ED8',
+        'primary-container': '#EFF6FF',
+        'on-primary-container': '#1E40AF',
+        'secondary': '#475569',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F1F5F9',
+        'on-secondary-container': '#334155',
+        'background': '#F8FAFC',
+        'on-background': '#0F172A',
+        'surface': '#FFFFFF',
+        'surface-subtle': '#F1F5F9',
+        'on-surface': '#0F172A',
+        'on-surface-variant': '#475569',
+        'outline': '#94A3B8',
+        'outline-variant': '#E2E8F0',
+        'success': '#15803D',
+        'success-hover': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#166534',
+        'live-dot': '#22C55E',
+        'warning': '#D97706',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#92400E',
+        'error': '#B91C1C',
+        'error-hover': '#991B1B',
+        'on-error': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-xl': ['28px', { lineHeight: '34px', letterSpacing: '3px', fontWeight: '700' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface-subtle text-on-background font-body antialiased">
+
+  <!-- Desktop Stage Wrapper -->
+  <div class="min-h-screen w-full flex items-center justify-center p-page-margin">
+
+    <!-- Windows 11 Fluent Application Window (900x560) -->
+    <div style="width: 900px; min-height: 560px;" class="bg-background border border-outline-variant rounded-lg shadow-sm flex flex-col justify-between overflow-hidden">
+
+      <!-- Subtle Windows 11 Caption Bar -->
+      <div class="flex items-center justify-end px-gutter-sm pt-gutter-xs">
+        <div class="flex items-center gap-gutter-xs" aria-label="Window controls">
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Thu nhỏ" class="inline-flex items-center justify-center w-8 h-7 rounded-sm text-on-surface-variant hover:bg-surface-subtle hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-base" aria-hidden="true">remove</span>
+          </button>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Phóng to" class="inline-flex items-center justify-center w-8 h-7 rounded-sm text-on-surface-variant hover:bg-surface-subtle hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-sm" aria-hidden="true">check_box_outline_blank</span>
+          </button>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Đóng" class="inline-flex items-center justify-center w-8 h-7 rounded-sm text-on-surface-variant hover:bg-error hover:text-on-error transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-base" aria-hidden="true">close</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Minimal Top Header -->
+      <header class="px-gutter-xl pt-gutter-sm pb-gutter-lg flex items-center justify-between gap-gutter-md border-b border-outline-variant bg-surface">
+        <div class="flex items-center gap-gutter-md">
+          <!-- App Icon -->
+          <div class="w-11 h-11 rounded bg-primary text-on-primary flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-2xl" aria-hidden="true">desktop_windows</span>
+          </div>
+          <!-- Title & Subtitle -->
+          <div class="flex flex-col gap-0.5">
+            <h1 data-component-id="typography-headline-lg" data-component-type="typography" data-component-variant="headline" data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface text-balance">RemoteDesktop Mini</h1>
+            <p data-component-id="typography-body-sm" data-component-type="typography" data-component-variant="body" data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant text-pretty">Điều khiển &amp; giám sát máy tính trong mạng LAN (TLS)</p>
+          </div>
+        </div>
+
+        <!-- Status Badge -->
+        <span data-component-id="badge-status" data-component-type="badge" data-component-variant="status" role="status" class="inline-flex items-center gap-gutter-xs px-3 py-1 rounded-full bg-surface-subtle border border-outline-variant text-on-surface-variant shrink-0">
+          <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Windows 10/11 · LAN</span>
+        </span>
+      </header>
+
+      <!-- Center Area: Two Side-by-Side Selectable Mode Cards -->
+      <main class="flex-1 px-gutter-xl py-gutter-lg flex items-center">
+        <div class="w-full grid grid-cols-2 items-stretch gap-gutter-lg">
+
+          <!-- Left Card: Host Mode -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full flex flex-col justify-between bg-surface border border-outline-variant rounded p-gutter-lg hover:border-primary transition-colors duration-state-change ease-state-change">
+            <div class="flex flex-col gap-gutter-md">
+              <div class="w-12 h-12 rounded bg-primary-container text-primary flex items-center justify-center">
+                <span class="material-symbols-outlined text-2xl" aria-hidden="true">screen_share</span>
+              </div>
+              <header class="flex flex-col gap-gutter-xs">
+                <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface text-balance">Cho phép điều khiển máy này (Host)</h2>
+              </header>
+              <div>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant text-pretty">Chia sẻ màn hình, nhận điều khiển và quản lý phiên an toàn với mật khẩu 6 ký tự.</p>
+              </div>
+            </div>
+
+            <footer class="mt-gutter-lg pt-gutter-sm">
+              <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change">
+                <span class="material-symbols-outlined text-lg" aria-hidden="true">cast</span>
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Mở chế độ Host</span>
+              </button>
+            </footer>
+          </article>
+
+          <!-- Right Card: Controller Mode -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full flex flex-col justify-between bg-surface border border-outline-variant rounded p-gutter-lg hover:border-primary transition-colors duration-state-change ease-state-change">
+            <div class="flex flex-col gap-gutter-md">
+              <div class="w-12 h-12 rounded bg-secondary-container text-on-secondary-container flex items-center justify-center">
+                <span class="material-symbols-outlined text-2xl" aria-hidden="true">devices</span>
+              </div>
+              <header class="flex flex-col gap-gutter-xs">
+                <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface text-balance">Điều khiển máy khác (Controller)</h2>
+              </header>
+              <div>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant text-pretty">Kết nối trực tiếp qua địa chỉ IP LAN, hỗ trợ chuột, bàn phím, truyền file và quản lý tiến trình.</p>
+              </div>
+            </div>
+
+            <footer class="mt-gutter-lg pt-gutter-sm">
+              <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-surface text-on-surface border border-outline-variant hover:bg-surface-subtle hover:border-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change">
+                <span class="material-symbols-outlined text-lg" aria-hidden="true">lan</span>
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Mở chế độ Controller</span>
+              </button>
+            </footer>
+          </article>
+
+        </div>
+      </main>
+
+      <!-- Subtle Security Footer -->
+      <footer class="px-gutter-xl py-gutter-md border-t border-outline-variant bg-surface flex items-center justify-center gap-gutter-sm text-on-surface-variant">
+        <span class="material-symbols-outlined text-base text-primary" aria-hidden="true">verified_user</span>
+        <span data-component-id="typography-label-sm" data-component-type="typography" data-component-variant="label" data-design-text-token="label-sm" class="font-label text-label-sm">Mã hóa đầu cuối TLS · Xác thực vân tay SHA-256</span>
+      </footer>
+
+    </div>
+  </div>
+
+
+
+</body></html>
