@@ -8,22 +8,52 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Chưa bắt đầu
-* **Nhánh Git hiện tại:** `develop`
-* **Trạng thái Build / Test:** Chưa chạy
-* **Bước tiếp theo khi mở phiên mới:** Tạo nhánh `feature/US01-setup`, khởi tạo Solution 5 project .NET 8 theo `docs/SPEC.md`.
+* **US đang làm / vừa xong:** Vừa hoàn thành `US02` (Tầng giao thức nhị phân lõi `RemoteDesktop.Core/Protocol` + bộ xUnit test)
+* **Nhánh Git hiện tại:** `feature/US02-protocol`
+* **Trạng thái Build / Test:** `dotnet build --configuration Release` (0 Warning, 0 Error) · `dotnet test --configuration Release` (`18/18 passed`)
+* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US02-protocol` → `develop` để khóa cứng public contract `RemoteDesktop.Core/Protocol` và mở khóa cho TV4 triển khai `US03`/`US04`; sau đó chờ `US04` + `US06` để TV1 triển khai `US05` (hộp thoại Cho phép/Từ chối timeout 30s trên Host).
 
 ---
 
 ## Nhật ký bàn giao theo từng US
 
-### [Mẫu — Agent sao chép khối này cho mỗi US]
+### US02 — Tầng giao thức nhị phân lõi (`RemoteDesktop.Core/Protocol`)
 
-* **Ngày:** `YYYY-MM-DD`
-* **US / Nhánh:** `USxx` (`feature/USxx-...`)
+* **Ngày:** `2026-11-28`
+* **US / Nhánh:** `US02` (`feature/US02-protocol`)
 * **Đã hoàn thành:**
-  * (Liệt kê ngắn gọn các file đã tạo/sửa)
-* **Kết quả kiểm thử tự động:** `dotnet build` (OK) · `dotnet test` (`X/X passed`)
+  * `src/RemoteDesktop.Core/Protocol/MessageType.cs`: Định nghĩa đủ 43 mã `MessageType` theo 7 nhóm chuẩn `docs/PROTOCOL.md` + `MessageTypeExtensions.IsDefined(int)` / `FromCode(int)` (ném `ProtocolException` với mã lạ).
+  * `src/RemoteDesktop.Core/Protocol/ProtocolMessage.cs`: Record `ProtocolMessage(MessageType Type, byte[] Payload)` với `GetText()`, `FromText()`, `Empty()`, `SplitText()` và `SplitText(int maxParts)` (tách an toàn theo `Split('|', count)`).
+  * `src/RemoteDesktop.Core/Protocol/ProtocolException.cs`: Ngoại lệ `ProtocolException` kèm `ProtocolErrorCode` (`UnknownMessageType`, `NegativePayloadLength`, `PayloadTooLarge`, `UnexpectedEndOfStream`, `InvalidPayloadFormat`).
+  * `src/RemoteDesktop.Core/Protocol/ProtocolLimits.cs`: Định nghĩa giới hạn `1 KB` trước xác thực, `32 MB` sau xác thực và đầy đủ giới hạn riêng cho từng loại trong 43 gói tin (`Chat` 16 KB, `Clipboard` 1 MB, `FileChunk` 8 KB, `TypeText` 64 KB, `FileOffer`/`FileReject`/`FileVerified`/`ListDir`/`FileGet` 4 KB, `Error`/`KillResult`/`PowerResult` 16 KB, các gói xác thực/điều khiển 1 KB...).
+  * `src/RemoteDesktop.Core/Protocol/MessageIO.cs`: Đóng khung `[Int32 Big-Endian PayloadLength][Int32 Big-Endian MessageTypeCode][Payload]` dùng `BinaryPrimitives`, đọc bằng `Stream.ReadExactlyAsync`, kiểm tra độ dài âm / mã lạ / vượt giới hạn **trước khi** cấp phát `new byte[len]` (Anti-OOM), ghi đồng bộ an toàn đa luồng qua `SemaphoreSlim(1, 1)`.
+  * `src/RemoteDesktop.Tests/ProtocolTests.cs`: 17 test cases xUnit phủ đủ round-trip `Ping`, tiếng Việt có dấu `"Xin chào|bạn"`, mảng nhị phân 1 MB, 1.000 gói liên tiếp qua TCP localhost, Anti-OOM 2 GB, mã lạ `999`, độ dài âm `-1`, gói 2 KB trước xác thực, vượt giới hạn riêng từng loại gói, luồng cắt cụt và ghi đồng thời từ nhiều Task.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (`18/18 passed`)
 * **Cần thành viên tự kiểm tra (Manual):**
-  * (Ghi rõ 1–3 bước test trên máy thật)
-* **Ghi chú / Việc còn dở (nếu có):** Không
+  1. Chạy `git status` và `git diff --stat` để xác nhận chỉ thay đổi trong `RemoteDesktop.Core/Protocol/`, `RemoteDesktop.Tests/` và `docs/progress/TV1.md`.
+  2. Chạy lại `dotnet test RemoteDesktopMini.sln --configuration Release` trên máy cá nhân nếu muốn kiểm chứng trực tiếp.
+  3. Commit, push nhánh `feature/US02-protocol` và mở Pull Request vào `develop` để kiểm tra CI xanh và thông báo cho TV4 bắt đầu `US03`.
+* **Ghi chú / Việc còn dở (nếu có):** Không. Sau khi merge PR này, khóa cứng public API của `RemoteDesktop.Core/Protocol` theo `AgentRules.md`.
+
+---
+
+### US01 — Khởi tạo khung Solution C# / .NET 8 + WPF
+
+* **Ngày:** `2026-11-28`
+* **US / Nhánh:** `US01` (`feature/US01-setup`)
+* **Đã hoàn thành:**
+  * Tạo `RemoteDesktopMini.sln` (định dạng `.sln` tương thích `.NET 8` CI) và `Directory.Build.props` (`Nullable=enable`, `ImplicitUsings=enable`, `TreatWarningsAsErrors=false`).
+  * Khởi tạo đủ 5 project trong `src/` đúng cấu trúc và tham chiếu theo `docs/SPEC.md`:
+    * `src/RemoteDesktop.Core` (`net8.0`)
+    * `src/RemoteDesktop.Host` (`net8.0-windows`, reference `Core`)
+    * `src/RemoteDesktop.Controller` (`net8.0-windows`, reference `Core`)
+    * `src/RemoteDesktop.App` (`net8.0-windows`, `UseWPF=true`, `app.manifest` bật `PerMonitorV2`, `Views/LauncherWindow.xaml`, reference `Core`, `Host`, `Controller`)
+    * `src/RemoteDesktop.Tests` (`net8.0-windows`, xUnit, reference `Core`, `Host`, `Controller`)
+  * Tạo interface `src/RemoteDesktop.Core/Transport/ITransportFactory.cs` với các phương thức async (`ConnectAsync`, `CreateClientStreamAsync`, `CreateServerStreamAsync`) sẵn sàng cho TCP ở Sprint 1 và TLS `SslStream` ở Sprint 2.
+  * Tạo bộ thư mục khung (`.gitkeep`) theo sơ đồ `docs/SPEC.md` và smoke test `src/RemoteDesktop.Tests/SetupSmokeTests.cs`.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (`1/1 passed`)
+* **Cần thành viên tự kiểm tra (Manual):**
+  1. Mở terminal tại thư mục repo, chạy `dotnet run --project src/RemoteDesktop.App` và xác nhận cửa sổ `RemoteDesktopMini` (`LauncherWindow`) mở lên sắc nét (đúng DPI).
+  2. Kiểm tra nhanh `git status` và `git diff` để chắc chắn không có file thừa (`bin/`, `obj/`, `.pfx`, ...).
+  3. Commit, push nhánh `feature/US01-setup` và tạo Pull Request vào `develop` để kiểm tra GitHub Actions CI chạy xanh.
+* **Ghi chú / Việc còn dở (nếu có):** Đã merge vào `develop` qua PR #1 (CI xanh).
