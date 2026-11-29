@@ -1,0 +1,319 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using RemoteDesktop.Core.Protocol;
+using RemoteDesktop.Core.Transport;
+
+namespace RemoteDesktop.Controller.Client;
+
+public enum ControllerConnectionStatus
+{
+    Disconnected,
+    Connecting,
+    Connected
+}
+
+public sealed class ConnectionStatusChangedEventArgs(
+    ControllerConnectionStatus status,
+    string? errorMessage = null) : EventArgs
+{
+    public ControllerConnectionStatus Status { get; } = status;
+
+    public string? ErrorMessage { get; } = errorMessage;
+}
+
+public sealed class ControllerClient : IAsyncDisposable
+{
+    public const int DefaultPort = 5000;
+    public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(3);
+    public static readonly TimeSpan HeartbeatTimeout = TimeSpan.FromSeconds(10);
+
+    private readonly ITransportFactory _transportFactory;
+    private readonly SemaphoreSlim _connectLock = new(1, 1);
+    private MessageIO? _messageIO;
+    private CancellationTokenSource? _connectionLifetime;
+    private Task? _receiveTask;
+    private Task? _heartbeatTask;
+    private long _lastPongTimestamp;
+    private int _status;
+    private int _disposed;
+
+    public ControllerClient(ITransportFactory transportFactory)
+    {
+        _transportFactory = transportFactory ?? throw new ArgumentNullException(nameof(transportFactory));
+    }
+
+    public event EventHandler<ConnectionStatusChangedEventArgs>? StatusChanged;
+
+    public event Action<long>? PingUpdated;
+
+    public event Action<ProtocolMessage>? MessageReceived;
+
+    public event Action<string>? ConnectionError;
+
+    public ControllerConnectionStatus Status => (ControllerConnectionStatus)Volatile.Read(ref _status);
+
+    public long? LastPingMilliseconds { get; private set; }
+
+    public async Task ConnectAsync(string address, CancellationToken cancellationToken = default)
+    {
+        IPEndPoint endpoint = ParseEndpoint(address);
+        await ConnectAsync(endpoint.Address.ToString(), endpoint.Port, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task ConnectAsync(
+        string host,
+        int port,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(host);
+        ArgumentOutOfRangeException.ThrowIfLessThan(port, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 65535);
+
+        if (!IPAddress.TryParse(host, out IPAddress? address) ||
+            address.AddressFamily != AddressFamily.InterNetwork)
+        {
+            throw new ArgumentException("Vui lòng nhập địa chỉ IPv4 hợp lệ của Host.", nameof(host));
+        }
+
+        await _connectLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Status != ControllerConnectionStatus.Disconnected)
+            {
+                throw new InvalidOperationException("Controller đang kết nối hoặc đã kết nối tới Host.");
+            }
+
+            SetStatus(ControllerConnectionStatus.Connecting);
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(ConnectTimeout);
+
+            Stream stream;
+            try
+            {
+                stream = await _transportFactory
+                    .ConnectAsync(host, port, noDelay: true, timeout.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                string message = $"Không thể kết nối tới {address}:{port} trong 5 giây.";
+                SetStatus(ControllerConnectionStatus.Disconnected, message);
+                ConnectionError?.Invoke(message);
+                throw new TimeoutException(message, ex);
+            }
+            catch (SocketException ex)
+            {
+                string message = $"Không kết nối được tới {address}:{port}. Kiểm tra IP Host, cổng 5000 và kết nối mạng.";
+                SetStatus(ControllerConnectionStatus.Disconnected, message);
+                ConnectionError?.Invoke(message);
+                throw new InvalidOperationException(message, ex);
+            }
+            catch (IOException ex)
+            {
+                string message = $"Không kết nối được tới {address}:{port}. Kiểm tra IP Host, cổng 5000 và kết nối mạng.";
+                SetStatus(ControllerConnectionStatus.Disconnected, message);
+                ConnectionError?.Invoke(message);
+                throw new InvalidOperationException(message, ex);
+            }
+            catch (OperationCanceledException)
+            {
+                SetStatus(ControllerConnectionStatus.Disconnected);
+                throw;
+            }
+
+            _messageIO = new MessageIO(stream, leaveOpen: false);
+            _connectionLifetime = new CancellationTokenSource();
+            Interlocked.Exchange(ref _lastPongTimestamp, Stopwatch.GetTimestamp());
+            SetStatus(ControllerConnectionStatus.Connected);
+
+            CancellationToken lifetimeToken = _connectionLifetime.Token;
+            _receiveTask = ReceiveMessagesAsync(lifetimeToken);
+            _heartbeatTask = SendHeartbeatsAsync(lifetimeToken);
+        }
+        finally
+        {
+            _connectLock.Release();
+        }
+    }
+
+    public Task SendAsync(ProtocolMessage message, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (Status != ControllerConnectionStatus.Connected || _messageIO is null)
+        {
+            throw new InvalidOperationException("Controller chưa kết nối tới Host.");
+        }
+
+        return _messageIO.WriteAsync(message, cancellationToken);
+    }
+
+    private static IPEndPoint ParseEndpoint(string address)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(address);
+
+        if (IPEndPoint.TryParse(address, out IPEndPoint? endpoint) &&
+            endpoint.Address.AddressFamily == AddressFamily.InterNetwork &&
+            endpoint.Port is >= 1 and <= 65535)
+        {
+            return endpoint;
+        }
+
+        if (IPAddress.TryParse(address, out IPAddress? ipAddress) &&
+            ipAddress.AddressFamily == AddressFamily.InterNetwork)
+        {
+            return new IPEndPoint(ipAddress, DefaultPort);
+        }
+
+        throw new ArgumentException(
+            "Địa chỉ Host không hợp lệ. Nhập IPv4, ví dụ 192.168.1.10:5000.",
+            nameof(address));
+    }
+
+    private async Task ReceiveMessagesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                ProtocolMessage? message = await _messageIO!
+                    .ReadAsync(isAuthenticated: false, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (message is null)
+                {
+                    HandleConnectionLost("Host đã ngắt kết nối.");
+                    return;
+                }
+
+                if (message.Type == MessageType.Pong)
+                {
+                    ProcessPong(message);
+                }
+                else
+                {
+                    MessageReceived?.Invoke(message);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (IOException)
+        {
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                HandleConnectionLost("Mất kết nối với Host.");
+            }
+        }
+        catch (ProtocolException)
+        {
+            HandleConnectionLost("Host gửi dữ liệu không hợp lệ.");
+        }
+        catch (ObjectDisposedException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task SendHeartbeatsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                await _messageIO!
+                    .WriteAsync(
+                        ProtocolMessage.FromText(
+                            MessageType.Ping,
+                            timestamp.ToString(CultureInfo.InvariantCulture)),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+
+                await Task.Delay(HeartbeatInterval, cancellationToken).ConfigureAwait(false);
+
+                long lastPongTimestamp = Interlocked.Read(ref _lastPongTimestamp);
+                if (Stopwatch.GetElapsedTime(lastPongTimestamp) > HeartbeatTimeout)
+                {
+                    HandleConnectionLost("Không nhận được phản hồi từ Host trong 10 giây.");
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (IOException)
+        {
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                HandleConnectionLost("Mất kết nối với Host.");
+            }
+        }
+    }
+
+    private void ProcessPong(ProtocolMessage message)
+    {
+        if (!long.TryParse(message.GetText(), NumberStyles.None, CultureInfo.InvariantCulture, out long sentAt))
+        {
+            HandleConnectionLost("Host gửi phản hồi PONG không hợp lệ.");
+            return;
+        }
+
+        long ping = Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - sentAt);
+        Interlocked.Exchange(ref _lastPongTimestamp, Stopwatch.GetTimestamp());
+        LastPingMilliseconds = ping;
+        PingUpdated?.Invoke(ping);
+    }
+
+    private void HandleConnectionLost(string message)
+    {
+        if (Status != ControllerConnectionStatus.Connected)
+        {
+            return;
+        }
+
+        _connectionLifetime?.Cancel();
+        SetStatus(ControllerConnectionStatus.Disconnected, message);
+        ConnectionError?.Invoke(message);
+    }
+
+    private void SetStatus(ControllerConnectionStatus status, string? errorMessage = null)
+    {
+        Interlocked.Exchange(ref _status, (int)status);
+        StatusChanged?.Invoke(this, new ConnectionStatusChangedEventArgs(status, errorMessage));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _connectionLifetime?.Cancel();
+        if (_heartbeatTask is not null)
+        {
+            await _heartbeatTask.ConfigureAwait(false);
+        }
+
+        _messageIO?.Dispose();
+        if (_receiveTask is not null)
+        {
+            await _receiveTask.ConfigureAwait(false);
+        }
+
+        _connectionLifetime?.Dispose();
+        _connectLock.Dispose();
+
+        if (Status != ControllerConnectionStatus.Disconnected)
+        {
+            SetStatus(ControllerConnectionStatus.Disconnected);
+        }
+    }
+}

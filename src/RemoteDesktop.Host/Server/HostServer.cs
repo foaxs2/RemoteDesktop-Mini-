@@ -1,0 +1,179 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using RemoteDesktop.Core.Protocol;
+using RemoteDesktop.Core.Transport;
+
+namespace RemoteDesktop.Host.Server;
+
+public sealed class HostServer : IAsyncDisposable
+{
+    public const int DefaultPort = 5000;
+
+    private readonly TcpListener _listener;
+    private readonly ITransportFactory _transportFactory;
+    private readonly ConcurrentDictionary<long, Task> _connections = new();
+    private CancellationTokenSource? _shutdown;
+    private Task? _acceptLoop;
+    private long _nextConnectionId;
+    private bool _started;
+
+    public HostServer(
+        ITransportFactory transportFactory,
+        IPAddress? address = null,
+        int port = DefaultPort)
+    {
+        _transportFactory = transportFactory ?? throw new ArgumentNullException(nameof(transportFactory));
+        ArgumentOutOfRangeException.ThrowIfLessThan(port, 0);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 65535);
+
+        address ??= IPAddress.Any;
+        if (address.AddressFamily != AddressFamily.InterNetwork)
+        {
+            throw new ArgumentException("Host chỉ hỗ trợ địa chỉ IPv4.", nameof(address));
+        }
+
+        _listener = new TcpListener(address, port);
+    }
+
+    public event Action<string>? LogMessage;
+
+    public event Action<Exception>? ConnectionError;
+
+    public Func<IPEndPoint, ProtocolMessage, CancellationToken, Task>? MessageHandler { get; set; }
+
+    public IPEndPoint LocalEndpoint =>
+        _listener.LocalEndpoint as IPEndPoint
+        ?? throw new InvalidOperationException("Host chưa mở cổng lắng nghe.");
+
+    public Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        if (_started)
+        {
+            throw new InvalidOperationException("HostServer đã được khởi động.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        _listener.Start();
+        _shutdown = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _started = true;
+        _acceptLoop = AcceptConnectionsAsync(_shutdown.Token);
+        return Task.CompletedTask;
+    }
+
+    private async Task AcceptConnectionsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                TcpClient client = await _listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
+                client.NoDelay = true;
+
+                long connectionId = Interlocked.Increment(ref _nextConnectionId);
+                Task connectionTask = HandleConnectionAsync(client, cancellationToken);
+                _connections[connectionId] = connectionTask;
+                _ = ObserveConnectionAsync(connectionId, connectionTask);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (SocketException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task HandleConnectionAsync(TcpClient client, CancellationToken cancellationToken)
+    {
+        using (client)
+        {
+            IPEndPoint remoteEndpoint = (IPEndPoint)client.Client.RemoteEndPoint!;
+
+            try
+            {
+                using Stream stream = await _transportFactory
+                    .CreateServerStreamAsync(client, cancellationToken)
+                    .ConfigureAwait(false);
+                using var messageIO = new MessageIO(stream, leaveOpen: true);
+
+                LogMessage?.Invoke($"Controller {remoteEndpoint.Address} đã kết nối");
+
+                while (!cancellationToken.IsCancellationRequested)
+                {
+                    ProtocolMessage? message = await messageIO
+                        .ReadAsync(isAuthenticated: false, cancellationToken)
+                        .ConfigureAwait(false);
+
+                    if (message is null || message.Type == MessageType.Disconnect)
+                    {
+                        return;
+                    }
+
+                    if (message.Type == MessageType.Ping)
+                    {
+                        await messageIO
+                            .WriteAsync(new ProtocolMessage(MessageType.Pong, message.Payload), cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    else if (MessageHandler is not null)
+                    {
+                        await MessageHandler(remoteEndpoint, message, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+            }
+            catch (IOException ex)
+            {
+                ConnectionError?.Invoke(ex);
+            }
+            catch (SocketException ex)
+            {
+                ConnectionError?.Invoke(ex);
+            }
+            catch (ProtocolException ex)
+            {
+                ConnectionError?.Invoke(ex);
+            }
+        }
+    }
+
+    private async Task ObserveConnectionAsync(long connectionId, Task connectionTask)
+    {
+        try
+        {
+            await connectionTask.ConfigureAwait(false);
+        }
+        finally
+        {
+            _connections.TryRemove(connectionId, out _);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!_started)
+        {
+            return;
+        }
+
+        _shutdown!.Cancel();
+        _listener.Stop();
+
+        if (_acceptLoop is not null)
+        {
+            await _acceptLoop.ConfigureAwait(false);
+        }
+
+        Task[] connections = _connections.Values.ToArray();
+        if (connections.Length > 0)
+        {
+            await Task.WhenAll(connections).ConfigureAwait(false);
+        }
+
+        _shutdown.Dispose();
+        _started = false;
+    }
+}
