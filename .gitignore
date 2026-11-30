@@ -18,4 +18,5 @@ publish/
 known_hosts.json
 appsettings.local.json
 logs/
+BaoCao/
 *.log

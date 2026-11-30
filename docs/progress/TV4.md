@@ -8,10 +8,10 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US03` — Kết nối TCP kênh 5000
-* **Nhánh Git hiện tại:** `feature/US_3_KetNoiVaXacThuc`
-* **Trạng thái Build / Test:** `dotnet build` thành công · `dotnet test RemoteDesktopMini.sln --configuration Release` (`25/25 passed`)
-* **Bước tiếp theo khi mở phiên mới:** Kiểm tra test report Excel; tiếp theo triển khai US04 xác thực sau khi US03 được tích hợp.
+* **US đang làm / vừa xong:** Vừa hoàn thành `US04` — Xác thực bằng mật khẩu phiên
+* **Nhánh Git hiện tại:** `feature/US_4_KetNoiVaXacThucNext`
+* **Trạng thái Build / Test:** .NET SDK 8.0.428 · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (39/39 passed)
+* **Bước tiếp theo khi mở phiên mới:** Tích hợp callback xin quyền với hộp thoại Host trong US05 và giao diện hiển thị/nhập mật khẩu thuộc US06/US07.
 
 ---
 
@@ -47,8 +47,26 @@
   * `ControllerTimesOutForUnresponsiveHostWithinFiveSeconds` — transport không phản hồi bị timeout trong giới hạn.
   * `ControllerCancellationDuringConnectLeavesItDisconnected` — hủy trong lúc connect; trạng thái trở về Disconnected.
   * `ControllerReportsWhenHostClosesConnection` — Host đóng socket; Controller phát trạng thái Disconnected và thông báo.
-* **Test report Excel:** [`docs/TestCases_US03.xlsx`](./TestCases_US03.xlsx) gồm sheet `TongQuan` và `TestCases`, ghi đủ 25 ca và trạng thái Passed.
+* **Test report Excel:** [`TestCases_US03.xlsx`](../../BaoCao/TestCases_US03.xlsx) có sheet riêng `US03` và `US04`; ghi test case của hai US đã làm và trạng thái chạy gần nhất.
 * **Cần thành viên tự kiểm tra (Manual):**
   * Sau khi UI Host/Controller được tích hợp, chạy Host tại `192.168.1.10`, kết nối Controller tới `192.168.1.10:5000`; xác nhận log Host và ping trên Controller.
   * Thử IP không truy cập được `192.168.1.250`; xác nhận thông báo tiếng Việt xuất hiện trong tối đa 5 giây và UI không bị treo.
 * **Ghi chú / Việc còn dở (nếu có):** Tích hợp giao diện nhập IP và hiển thị trạng thái thuộc US07; kiểm thử LAN 2 máy cần thực hiện sau bước tích hợp đó.
+
+### US04 — Xác thực bằng mật khẩu phiên
+
+* **Ngày:** `2026-11-30`
+* **US / Nhánh:** `US04` (`feature/US_4_KetNoiVaXacThucNext`)
+* **Đã hoàn thành:**
+  * Thêm `PasswordHelper` sinh password 6 ký tự từ bảng chữ cái an toàn bằng `RandomNumberGenerator`, xác thực định dạng, so sánh bằng `CryptographicOperations.FixedTimeEquals` và sinh session token ngẫu nhiên 32 byte.
+  * Thêm `ControlSessionHandler`: sinh password mới khi khởi tạo session Host hoặc nhận password tường minh; xác nhận AUTH; sai password gửi `AUTH_FAIL` rồi đóng luồng; đúng password gửi `AUTH_PENDING`, chờ callback cho phép, sau đó mới gửi `AUTH_OK|<token>`; bị từ chối gửi `REJECTED`.
+  * Tích hợp xác thực bắt buộc vào `HostServer`; lệnh nghiệp vụ chỉ được xử lý sau AUTH_OK.
+  * Thêm `ControllerClient.AuthenticateAsync`, trạng thái chờ chủ máy duyệt, kiểm tra session token, chỉ bắt đầu heartbeat/cho gửi lệnh sau AUTH_OK.
+  * Thêm test cho password, quyền duyệt, token, sai password, lệnh trước xác thực, từ chối và hủy/mất kết nối.
+  * Kiểm thử mỗi session Host có password ngẫu nhiên mới.
+* **Kết quả kiểm thử tự động:** .NET SDK 8.0.428 · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (39/39 passed).
+* **Tài liệu giải thích code:** [`GiaiThichCode_US03_US04_Corrected.docx`](../../BaoCao/GiaiThichCode_US03_US04_Corrected.docx) — giải thích kiến trúc, luồng TCP/xác thực, trách nhiệm lớp và các test US03/US04.
+* **Cần thành viên tự kiểm tra (Manual):**
+  * Khi HostWindow/ConnectWindow và hộp thoại US05 được tích hợp, khởi động Host, nhập password trên Controller; xác nhận Host nhận yêu cầu duyệt và Controller hiển thị trạng thái đang chờ.
+  * Duyệt để xác nhận AUTH_OK/token và ping; thử `123456`, từ chối trên Host, và gửi thao tác trước AUTH_OK để xác nhận đều không cho điều khiển.
+* **Ghi chú / Việc còn dở (nếu có):** UI sinh/hiển thị password khi khởi động thuộc US06; hộp thoại cho phép/từ chối 30 giây thuộc US05. Chưa giả lập kiểm thử LAN hai máy.

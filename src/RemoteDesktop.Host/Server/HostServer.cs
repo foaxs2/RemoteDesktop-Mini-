@@ -12,6 +12,7 @@ public sealed class HostServer : IAsyncDisposable
 
     private readonly TcpListener _listener;
     private readonly ITransportFactory _transportFactory;
+    private readonly ControlSessionHandler _sessionHandler;
     private readonly ConcurrentDictionary<long, Task> _connections = new();
     private CancellationTokenSource? _shutdown;
     private Task? _acceptLoop;
@@ -20,10 +21,12 @@ public sealed class HostServer : IAsyncDisposable
 
     public HostServer(
         ITransportFactory transportFactory,
+        ControlSessionHandler sessionHandler,
         IPAddress? address = null,
         int port = DefaultPort)
     {
         _transportFactory = transportFactory ?? throw new ArgumentNullException(nameof(transportFactory));
+        _sessionHandler = sessionHandler ?? throw new ArgumentNullException(nameof(sessionHandler));
         ArgumentOutOfRangeException.ThrowIfLessThan(port, 0);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 65535);
 
@@ -97,12 +100,28 @@ public sealed class HostServer : IAsyncDisposable
                     .ConfigureAwait(false);
                 using var messageIO = new MessageIO(stream, leaveOpen: true);
 
+                ProtocolMessage? firstMessage = await messageIO
+                    .ReadAsync(isAuthenticated: false, cancellationToken)
+                    .ConfigureAwait(false);
+                if (firstMessage is null)
+                {
+                    return;
+                }
+
+                string? sessionToken = await _sessionHandler
+                    .AuthenticateAsync(remoteEndpoint, messageIO, firstMessage, cancellationToken)
+                    .ConfigureAwait(false);
+                if (sessionToken is null)
+                {
+                    return;
+                }
+
                 LogMessage?.Invoke($"Controller {remoteEndpoint.Address} đã kết nối");
 
                 while (!cancellationToken.IsCancellationRequested)
                 {
                     ProtocolMessage? message = await messageIO
-                        .ReadAsync(isAuthenticated: false, cancellationToken)
+                        .ReadAsync(isAuthenticated: true, cancellationToken)
                         .ConfigureAwait(false);
 
                     if (message is null || message.Type == MessageType.Disconnect)

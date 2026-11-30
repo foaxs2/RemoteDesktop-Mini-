@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using RemoteDesktop.Controller.Client;
 using RemoteDesktop.Core.Protocol;
+using RemoteDesktop.Core.Security;
 using RemoteDesktop.Core.Transport;
 using RemoteDesktop.Host.Server;
 
@@ -10,10 +11,12 @@ namespace RemoteDesktop.Tests;
 
 public class ConnectionTests
 {
+    private const string TestPassword = "A7K9Q2";
+
     [Fact]
     public async Task ControllerConnectsToHost_LogsClientAndReportsPing()
     {
-        await using var host = new HostServer(new TcpTransportFactory(), IPAddress.Loopback, port: 0);
+        await using var host = CreateHost();
         var hostLog = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         host.LogMessage += message => hostLog.TrySetResult(message);
         await host.StartAsync();
@@ -35,6 +38,7 @@ public class ConnectionTests
         };
 
         await controller.ConnectAsync($"127.0.0.1:{host.LocalEndpoint.Port}");
+        await controller.AuthenticateAsync(TestPassword);
 
         long pingMilliseconds = await firstPing.Task.WaitAsync(TimeSpan.FromSeconds(2));
         long nextPingMilliseconds = await secondPing.Task.WaitAsync(TimeSpan.FromSeconds(4));
@@ -93,7 +97,7 @@ public class ConnectionTests
     public async Task HostRepliesToPingWithTheSameTimestamp()
     {
         var factory = new TcpTransportFactory();
-        await using var host = new HostServer(factory, IPAddress.Loopback, port: 0);
+        await using var host = CreateHost(factory);
         var hostLog = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         host.LogMessage += message => hostLog.TrySetResult(message);
         await host.StartAsync();
@@ -103,6 +107,11 @@ public class ConnectionTests
             host.LocalEndpoint.Port,
             noDelay: true);
         using var messageIO = new MessageIO(stream, leaveOpen: false);
+        await messageIO.WriteAsync(ProtocolMessage.FromText(MessageType.Auth, TestPassword));
+        ProtocolMessage? pending = await messageIO.ReadAsync(isAuthenticated: false)
+            .WaitAsync(TimeSpan.FromSeconds(2));
+        ProtocolMessage? authorized = await messageIO.ReadAsync(isAuthenticated: false)
+            .WaitAsync(TimeSpan.FromSeconds(2));
         const string timestamp = "1733900000000";
 
         await messageIO.WriteAsync(
@@ -112,6 +121,10 @@ public class ConnectionTests
             .WaitAsync(TimeSpan.FromSeconds(2));
 
         Assert.NotNull(response);
+        Assert.NotNull(pending);
+        Assert.Equal(MessageType.AuthPending, pending.Type);
+        Assert.NotNull(authorized);
+        Assert.Equal(MessageType.AuthOk, authorized.Type);
         Assert.Equal(MessageType.Pong, response.Type);
         Assert.Equal(timestamp, response.GetText());
         Assert.Equal("Controller 127.0.0.1 đã kết nối", await hostLog.Task.WaitAsync(TimeSpan.FromSeconds(2)));
@@ -188,4 +201,11 @@ public class ConnectionTests
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
+
+    private static HostServer CreateHost(TcpTransportFactory? factory = null) =>
+        new(
+            factory ?? new TcpTransportFactory(),
+            new ControlSessionHandler(TestPassword, (_, _) => Task.FromResult(true)),
+            IPAddress.Loopback,
+            port: 0);
 }
