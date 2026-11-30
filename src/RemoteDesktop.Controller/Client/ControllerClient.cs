@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using RemoteDesktop.Core.Security;
 using RemoteDesktop.Core.Protocol;
 using RemoteDesktop.Core.Transport;
 
@@ -11,6 +12,9 @@ public enum ControllerConnectionStatus
 {
     Disconnected,
     Connecting,
+    AwaitingAuthentication,
+    Authenticating,
+    WaitingForPermission,
     Connected
 }
 
@@ -36,6 +40,7 @@ public sealed class ControllerClient : IAsyncDisposable
     private CancellationTokenSource? _connectionLifetime;
     private Task? _receiveTask;
     private Task? _heartbeatTask;
+    private TaskCompletionSource<string>? _authenticationCompletion;
     private long _lastPongTimestamp;
     private int _status;
     private int _disposed;
@@ -56,6 +61,8 @@ public sealed class ControllerClient : IAsyncDisposable
     public ControllerConnectionStatus Status => (ControllerConnectionStatus)Volatile.Read(ref _status);
 
     public long? LastPingMilliseconds { get; private set; }
+
+    public string? SessionToken { get; private set; }
 
     public async Task ConnectAsync(string address, CancellationToken cancellationToken = default)
     {
@@ -128,16 +135,54 @@ public sealed class ControllerClient : IAsyncDisposable
 
             _messageIO = new MessageIO(stream, leaveOpen: false);
             _connectionLifetime = new CancellationTokenSource();
-            Interlocked.Exchange(ref _lastPongTimestamp, Stopwatch.GetTimestamp());
-            SetStatus(ControllerConnectionStatus.Connected);
+            SessionToken = null;
+            SetStatus(ControllerConnectionStatus.AwaitingAuthentication);
 
             CancellationToken lifetimeToken = _connectionLifetime.Token;
             _receiveTask = ReceiveMessagesAsync(lifetimeToken);
-            _heartbeatTask = SendHeartbeatsAsync(lifetimeToken);
         }
         finally
         {
             _connectLock.Release();
+        }
+    }
+
+    public async Task<string> AuthenticateAsync(
+        string password,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ArgumentNullException.ThrowIfNull(password);
+        if (password.Length != PasswordHelper.PasswordLength)
+        {
+            throw new ArgumentException("Mật khẩu phải có đúng 6 ký tự.", nameof(password));
+        }
+
+        if (Status != ControllerConnectionStatus.AwaitingAuthentication || _messageIO is null)
+        {
+            throw new InvalidOperationException("Controller chưa sẵn sàng xác thực với Host.");
+        }
+
+        var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _authenticationCompletion = completion;
+        SetStatus(ControllerConnectionStatus.Authenticating);
+
+        try
+        {
+            await _messageIO
+                .WriteAsync(ProtocolMessage.FromText(MessageType.Auth, password), cancellationToken)
+                .ConfigureAwait(false);
+            return await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            HandleConnectionLost("Đã hủy quá trình xác thực.");
+            throw;
+        }
+        catch (IOException)
+        {
+            HandleConnectionLost("Mất kết nối với Host trong khi xác thực.");
+            throw;
         }
     }
 
@@ -182,7 +227,9 @@ public sealed class ControllerClient : IAsyncDisposable
             while (!cancellationToken.IsCancellationRequested)
             {
                 ProtocolMessage? message = await _messageIO!
-                    .ReadAsync(isAuthenticated: false, cancellationToken)
+                    .ReadAsync(
+                        isAuthenticated: Status == ControllerConnectionStatus.Connected,
+                        cancellationToken)
                     .ConfigureAwait(false);
 
                 if (message is null)
@@ -191,7 +238,43 @@ public sealed class ControllerClient : IAsyncDisposable
                     return;
                 }
 
-                if (message.Type == MessageType.Pong)
+                if (message.Type == MessageType.AuthPending)
+                {
+                    if (Status != ControllerConnectionStatus.Authenticating)
+                    {
+                        HandleConnectionLost("Host gửi AUTH_PENDING ngoài luồng xác thực.");
+                        return;
+                    }
+
+                    SetStatus(ControllerConnectionStatus.WaitingForPermission);
+                }
+                else if (message.Type == MessageType.AuthOk)
+                {
+                    CompleteAuthentication(message);
+                }
+                else if (message.Type == MessageType.AuthFail)
+                {
+                    RejectAuthentication(message.GetText());
+                    return;
+                }
+                else if (message.Type == MessageType.Rejected)
+                {
+                    RejectAuthentication("Chủ máy đã từ chối yêu cầu kết nối.");
+                    return;
+                }
+                else if (message.Type is MessageType.AuthLocked or MessageType.Busy)
+                {
+                    RejectAuthentication(message.GetText().Length == 0
+                        ? "Host hiện không thể nhận kết nối."
+                        : message.GetText());
+                    return;
+                }
+                else if (Status != ControllerConnectionStatus.Connected)
+                {
+                    HandleConnectionLost("Host gửi lệnh trước khi xác thực hoàn tất.");
+                    return;
+                }
+                else if (message.Type == MessageType.Pong)
                 {
                     ProcessPong(message);
                 }
@@ -215,9 +298,62 @@ public sealed class ControllerClient : IAsyncDisposable
         {
             HandleConnectionLost("Host gửi dữ liệu không hợp lệ.");
         }
+        catch (SocketException)
+        {
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                HandleConnectionLost("Mất kết nối với Host.");
+            }
+        }
         catch (ObjectDisposedException) when (cancellationToken.IsCancellationRequested)
         {
         }
+    }
+
+    private void CompleteAuthentication(ProtocolMessage message)
+    {
+        if (Status is not (ControllerConnectionStatus.Authenticating or ControllerConnectionStatus.WaitingForPermission))
+        {
+            HandleConnectionLost("Host gửi AUTH_OK ngoài luồng xác thực.");
+            return;
+        }
+
+        byte[] tokenBytes;
+        try
+        {
+            tokenBytes = Convert.FromBase64String(message.GetText());
+        }
+        catch (FormatException)
+        {
+            HandleConnectionLost("Host gửi session token không hợp lệ.");
+            return;
+        }
+
+        try
+        {
+            if (tokenBytes.Length != PasswordHelper.SessionTokenLength)
+            {
+                HandleConnectionLost("Host gửi session token không hợp lệ.");
+                return;
+            }
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(tokenBytes);
+        }
+
+        SessionToken = message.GetText();
+        Interlocked.Exchange(ref _lastPongTimestamp, Stopwatch.GetTimestamp());
+        SetStatus(ControllerConnectionStatus.Connected);
+        _heartbeatTask = SendHeartbeatsAsync(_connectionLifetime!.Token);
+        _authenticationCompletion?.TrySetResult(SessionToken);
+    }
+
+    private void RejectAuthentication(string reason)
+    {
+        var exception = new InvalidOperationException(reason);
+        _authenticationCompletion?.TrySetException(exception);
+        HandleConnectionLost(reason);
     }
 
     private async Task SendHeartbeatsAsync(CancellationToken cancellationToken)
@@ -273,12 +409,13 @@ public sealed class ControllerClient : IAsyncDisposable
 
     private void HandleConnectionLost(string message)
     {
-        if (Status != ControllerConnectionStatus.Connected)
+        if (Status == ControllerConnectionStatus.Disconnected)
         {
             return;
         }
 
         _connectionLifetime?.Cancel();
+        _authenticationCompletion?.TrySetException(new IOException(message));
         SetStatus(ControllerConnectionStatus.Disconnected, message);
         ConnectionError?.Invoke(message);
     }
