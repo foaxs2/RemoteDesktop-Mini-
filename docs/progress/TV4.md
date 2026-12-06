@@ -10,7 +10,7 @@
 
 * **US đang làm / vừa xong:** Vừa hoàn thành `US10` — CommandExecutor chạy lệnh hệ điều hành an toàn
 * **Nhánh Git hiện tại:** `feature/US_10_ChucNangHeThong`
-* **Trạng thái Build / Test:** .NET SDK 11.0.100 (target .NET 8) · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (42/42 passed)
+* **Trạng thái Build / Test:** .NET SDK 11.0.100 (target .NET 8) · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (44/44 passed)
 * **Bước tiếp theo khi mở phiên mới:** Triển khai `US11` — liệt kê và hiển thị tiến trình từ kết quả `tasklist`.
 
 ---
@@ -80,8 +80,9 @@
   * Chạy với `UseShellExecute=false`, redirect stdout/stderr và truyền arguments riêng bằng `ProcessStartInfo.ArgumentList`; không gọi shell.
   * Hỗ trợ timeout và `CancellationToken`; khi hủy/timeout dừng toàn bộ cây tiến trình bằng `Kill(entireProcessTree: true)`.
   * Thêm `CommandExecutionResult` chứa exit code, stdout, stderr; lệnh trả mã khác 0 được trả kết quả để bên gọi xử lý.
-  * Thêm 3 test cho tasklist CSV thành công, tham số sai trả mã lỗi không crash, và lệnh ngoài whitelist bị từ chối trước khi chạy.
-* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (42/42 passed; riêng `CommandExecutorTests` 3/3).
+  * Thêm test kiểm tra cấu trúc CSV tasklist gồm 5 trường, tham số sai trả mã lỗi không crash, và lệnh ngoài whitelist bị từ chối trước khi chạy.
+  * Bổ sung kiểm thử timeout và caller cancellation xác nhận tiến trình chờ bị dừng trong giới hạn; API công khai vẫn chỉ gọi được 3 lệnh trong whitelist.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (44/44 passed; riêng `CommandExecutorTests` 5/5).
 * **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US10`.
 * **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US10.
 * **Cần thành viên tự kiểm tra (Manual):** Sau khi các chức năng tiến trình/nguồn được tích hợp, kiểm tra thao tác liệt kê tiến trình; không thực thi lệnh shutdown thật trên máy kiểm thử.

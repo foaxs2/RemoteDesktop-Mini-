@@ -49,10 +49,22 @@ public static class CommandExecutor
             startInfo.ArgumentList.Add(argument);
         }
 
+        return await RunProcessAsync(startInfo, timeoutSec, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<CommandExecutionResult> RunProcessAsync(
+        ProcessStartInfo startInfo,
+        int timeoutSec,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(startInfo);
+        ArgumentOutOfRangeException.ThrowIfLessThan(timeoutSec, 1);
+        cancellationToken.ThrowIfCancellationRequested();
+
         using var process = new Process { StartInfo = startInfo };
         if (!process.Start())
         {
-            throw new InvalidOperationException($"Không thể khởi chạy lệnh {exe}.");
+            throw new InvalidOperationException($"Không thể khởi chạy lệnh {startInfo.FileName}.");
         }
 
         Task<string> standardOutputTask = process.StandardOutput.ReadToEndAsync();
@@ -88,7 +100,8 @@ public static class CommandExecutor
                 throw new OperationCanceledException(cancellationToken);
             }
 
-            throw new TimeoutException($"Lệnh {exe} vượt quá thời gian chờ {timeoutSec} giây.");
+            throw new TimeoutException(
+                $"Lệnh {startInfo.FileName} vượt quá thời gian chờ {timeoutSec} giây.");
         }
 
         await Task.WhenAll(standardOutputTask, standardErrorTask).ConfigureAwait(false);
