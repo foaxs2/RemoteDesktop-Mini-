@@ -8,10 +8,10 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US04` — Xác thực bằng mật khẩu phiên
-* **Nhánh Git hiện tại:** `feature/US_4_KetNoiVaXacThucNext`
-* **Trạng thái Build / Test:** .NET SDK 8.0.428 · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (39/39 passed)
-* **Bước tiếp theo khi mở phiên mới:** Tích hợp callback xin quyền với hộp thoại Host trong US05 và giao diện hiển thị/nhập mật khẩu thuộc US06/US07.
+* **US đang làm / vừa xong:** Vừa hoàn thành `US10` — CommandExecutor chạy lệnh hệ điều hành an toàn
+* **Nhánh Git hiện tại:** `feature/US_10_ChucNangHeThong`
+* **Trạng thái Build / Test:** .NET SDK 11.0.100 (target .NET 8) · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (44/44 passed)
+* **Bước tiếp theo khi mở phiên mới:** Triển khai `US11` — liệt kê và hiển thị tiến trình từ kết quả `tasklist`.
 
 ---
 
@@ -70,3 +70,20 @@
   * Khi HostWindow/ConnectWindow và hộp thoại US05 được tích hợp, khởi động Host, nhập password trên Controller; xác nhận Host nhận yêu cầu duyệt và Controller hiển thị trạng thái đang chờ.
   * Duyệt để xác nhận AUTH_OK/token và ping; thử `123456`, từ chối trên Host, và gửi thao tác trước AUTH_OK để xác nhận đều không cho điều khiển.
 * **Ghi chú / Việc còn dở (nếu có):** UI sinh/hiển thị password khi khởi động thuộc US06; hộp thoại cho phép/từ chối 30 giây thuộc US05. Chưa giả lập kiểm thử LAN hai máy.
+
+### US10 — CommandExecutor chạy lệnh hệ điều hành an toàn
+
+* **Ngày:** `2026-11-30`
+* **US / Nhánh:** `US10` (`feature/US_10_ChucNangHeThong`)
+* **Đã hoàn thành:**
+  * Thêm `CommandExecutor.RunAsync` trong `RemoteDesktop.Host/SystemOps`; chỉ cho phép `tasklist`, `taskkill`, `shutdown`, ánh xạ tới executable trong Windows System32.
+  * Chạy với `UseShellExecute=false`, redirect stdout/stderr và truyền arguments riêng bằng `ProcessStartInfo.ArgumentList`; không gọi shell.
+  * Hỗ trợ timeout và `CancellationToken`; khi hủy/timeout dừng toàn bộ cây tiến trình bằng `Kill(entireProcessTree: true)`.
+  * Thêm `CommandExecutionResult` chứa exit code, stdout, stderr; lệnh trả mã khác 0 được trả kết quả để bên gọi xử lý.
+  * Thêm test kiểm tra cấu trúc CSV tasklist gồm 5 trường, tham số sai trả mã lỗi không crash, và lệnh ngoài whitelist bị từ chối trước khi chạy.
+  * Bổ sung kiểm thử timeout và caller cancellation xác nhận tiến trình chờ bị dừng trong giới hạn; API công khai vẫn chỉ gọi được 3 lệnh trong whitelist.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (44/44 passed; riêng `CommandExecutorTests` 5/5).
+* **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US10`.
+* **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US10.
+* **Cần thành viên tự kiểm tra (Manual):** Sau khi các chức năng tiến trình/nguồn được tích hợp, kiểm tra thao tác liệt kê tiến trình; không thực thi lệnh shutdown thật trên máy kiểm thử.
+* **Ghi chú / Việc còn dở (nếu có):** Chưa tích hợp `CommandExecutor` vào `ProcessService`/`PowerService`; thuộc các US tiếp theo.
