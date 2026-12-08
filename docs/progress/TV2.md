@@ -8,14 +8,28 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** `US09` xong phần lõi kênh hình 5001 + test tự động; `US08` đã merge (PR #8)
-* **Nhánh Git hiện tại:** `feature/US09-stream` (tách từ `develop` @ `3d2508b`)
-* **Trạng thái Build / Test:** `dotnet build -c Release` 0 Error · `dotnet test -c Release` 71/71 passed
-* **Bước tiếp theo khi mở phiên mới:** Nối `VideoStreamServer`/`FrameReceiver` vào App (Host: token `AUTH_OK` → `SetSessionToken`; Controller: `FrameReady` → `RemoteScreenView.UpdateFrame` + FPS StatusBar) — cần thống nhất với TV1 (`US05`) và TV3 vì `HostWindow`/`ControllerWindow` chưa chạy `HostServer`/`ControllerClient`.
+* **US đang làm / vừa xong:** `US12` xong phần lõi chuột + test tự động; `US09` lõi đã merge (PR #10), `US08` đã merge (PR #8)
+* **Nhánh Git hiện tại:** `feature/US12-mouse` (tách từ `develop` @ `1e43ba4`)
+* **Trạng thái Build / Test:** `dotnet build -c Release` 0 Error · `dotnet test -c Release` 126/126 passed
+* **Bước tiếp theo khi mở phiên mới:** Nối dây App cho `US09` + `US12` (Host: gửi `SCREEN_INFO` sau `AUTH_OK`, chuyển token cho `VideoStreamServer`, `MessageHandler` → `MouseCommandHandler`; Controller: `FrameReceiver` → `RemoteScreenView`, sự kiện chuột → `InputCoordinateMapper` → `RemoteMouseInput`) — cần thống nhất với TV1 (`US05`) / TV3 / TV4. Sau đó `US22` (spike H.264).
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US12 — Điều khiển chuột (`InputCoordinateMapper` + `RemoteMouseInput` + `Win32InputSimulator`)
+
+* **Ngày:** `2026-12-08`
+* **US / Nhánh:** `US12` (`feature/US12-mouse`)
+* **Đã hoàn thành:**
+  * `src/RemoteDesktop.Controller/Rendering/InputCoordinateMapper.cs` (mới): `HostScreenInfo.TryParse` cho `SCREEN_INFO|rộng|cao`; `TryMapToHost` quy đổi tọa độ trên view `Stretch="Uniform"` sang pixel vật lý Host, trừ viền đen letterbox/pillarbox (điểm trên viền đen → không gửi); `TryMapToHostClamped` kẹp về mép khi đang kéo thả.
+  * `src/RemoteDesktop.Controller/Rendering/RemoteMouseInput.cs` (mới): throttle `MOUSE_MOVE` tối đa 1 gói / 30 ms (luôn gửi vị trí cuối), tự gửi vị trí đang chờ trước `MOUSE_PRESS`/`RELEASE`/`WHEEL` để click/kéo thả đúng chỗ, hàng đợi 1 luồng giữ đúng thứ tự, `ReleaseAll()` nhả nút khi mất focus, kẹp cuộn ±20 nấc.
+  * `src/RemoteDesktop.Host/Input/Win32InputSimulator.cs` (mới): `IMouseSimulator` + P/Invoke `SendInput` với `MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK` (chuẩn hóa 0..65535 theo desktop ảo, đúng cả khi có màn phụ bên trái), nút trái/giữa/phải, cuộn (đổi dấu theo quy ước Windows). Struct `INPUT` dùng union lồng để đúng kích thước x64/x86. Phần bàn phím để `US13` (TV3) bổ sung.
+  * `src/RemoteDesktop.Host/Input/MouseCommandHandler.cs` (mới): kiểm tra payload chặt (tọa độ số nguyên không âm ≤ 5 chữ số, nút 1/2/3, cuộn khác 0 trong ±20) rồi gọi simulator; kẹp tọa độ trong màn hình; payload sai bị bỏ qua + log, không làm sập phiên; `CreateScreenInfo()` tạo gói `SCREEN_INFO` từ độ phân giải vật lý.
+  * `src/RemoteDesktop.Tests/CoordinateMapperTests.cs` (mới, 27 test) và `MouseInputTests.cs` (mới, 28 test): ví dụ backlog 960×540 → (400,300) ra (800,600) ±2 px, pillarbox/letterbox, phóng to 2x, Scale 125%, điểm trên viền đen, NaN; throttle 200 lần di chuột → khoảng cách ≥ 20 ms và vị trí cuối đúng; thứ tự move → press → release; kéo thả, chuột phải, cuộn; payload sai phía Host; chuẩn hóa desktop ảo; cờ Win32; kích thước struct `INPUT`. Test **không** gọi `SendInput` thật.
+* **Kết quả kiểm thử tự động:** `dotnet build` (OK, 0 Warning) · `dotnet test` (`126/126 passed`, chạy 3 lần liên tiếp đều xanh). Lỗi duy nhất gặp khi chạy lần đầu: view `NaN` lọt kiểm tra `<= 0` → sửa bằng `!(x > 0)` (1 lần sửa).
+* **Cần thành viên tự kiểm tra (Manual):** chưa thực hiện được — chờ nối dây App. Khi đã nối: (1) click (400, 300) trên ảnh 960×540 → chuột Host tới (800, 600) ±2 px; (2) double-click mở icon Desktop, chuột phải hiện menu, kéo thả file, cuộn trang web; (3) lặp lại trên Host bật Scale 125%.
+* **Ghi chú / Việc còn dở (nếu có):** Gửi `SCREEN_INFO` ngay sau `AUTH_OK` cần sửa `ControlSessionHandler`/`HostServer` (vùng TV4) — đã có sẵn `MouseCommandHandler.CreateScreenInfo()` để gọi. `SendInput` không điều khiển được cửa sổ chạy quyền Admin/UAC (giới hạn UIPI của Windows) — ghi vào báo cáo.
 
 ### US09 — Kênh hình 5001 (`VideoStreamServer` + `FrameReceiver`)
 

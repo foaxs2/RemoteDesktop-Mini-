@@ -1,0 +1,176 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+
+namespace RemoteDesktop.Host.Input;
+
+/// <summary>Mô phỏng chuột trên Host (tách interface để kiểm thử không phải điều khiển chuột thật).</summary>
+public interface IMouseSimulator
+{
+    /// <summary>Di chuột tới pixel (x, y) trên màn hình chính (tọa độ vật lý, gốc 0,0 ở góc trái trên).</summary>
+    void MoveTo(int x, int y);
+
+    /// <summary>Nhấn (down) hoặc nhả (up) nút: 1 trái, 2 giữa, 3 phải.</summary>
+    void SetButton(int button, bool isDown);
+
+    /// <summary>Cuộn: âm = lên, dương = xuống (quy ước PROTOCOL.md).</summary>
+    void Wheel(int notches);
+}
+
+/// <summary>
+/// US12: mô phỏng chuột bằng Win32 <c>SendInput</c> với <c>MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK</c>
+/// để không lệch tọa độ ở Scale 125–150% (tiến trình App đã bật DPI Awareness PerMonitorV2).
+/// Phần bàn phím (US13 — TV3) sẽ bổ sung vào cùng lớp này.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public sealed class Win32InputSimulator : IMouseSimulator
+{
+    public const int WheelDelta = 120;
+
+    private const uint InputMouse = 0;
+
+    private const uint MouseEventMove = 0x0001;
+    private const uint MouseEventLeftDown = 0x0002;
+    private const uint MouseEventLeftUp = 0x0004;
+    private const uint MouseEventRightDown = 0x0008;
+    private const uint MouseEventRightUp = 0x0010;
+    private const uint MouseEventMiddleDown = 0x0020;
+    private const uint MouseEventMiddleUp = 0x0040;
+    private const uint MouseEventWheel = 0x0800;
+    private const uint MouseEventVirtualDesk = 0x4000;
+    private const uint MouseEventAbsolute = 0x8000;
+
+    private const int SmXVirtualScreen = 76;
+    private const int SmYVirtualScreen = 77;
+    private const int SmCxVirtualScreen = 78;
+    private const int SmCyVirtualScreen = 79;
+
+    public void MoveTo(int x, int y)
+    {
+        var desktop = GetVirtualDesktop();
+        (int dx, int dy) = ToAbsolute(x, y, desktop.Left, desktop.Top, desktop.Width, desktop.Height);
+        Send(new MouseInput
+        {
+            Dx = dx,
+            Dy = dy,
+            Flags = MouseEventMove | MouseEventAbsolute | MouseEventVirtualDesk
+        });
+    }
+
+    public void SetButton(int button, bool isDown) =>
+        Send(new MouseInput { Flags = GetButtonFlag(button, isDown) });
+
+    public void Wheel(int notches)
+    {
+        if (notches == 0)
+        {
+            return;
+        }
+
+        Send(new MouseInput
+        {
+            MouseData = unchecked((uint)ToWheelData(notches)),
+            Flags = MouseEventWheel
+        });
+    }
+
+    /// <summary>
+    /// Đổi pixel (gốc màn hình chính) sang tọa độ chuẩn hóa 0..65535 của desktop ảo
+    /// (desktop ảo có thể bắt đầu ở tọa độ âm khi màn phụ nằm bên trái/trên).
+    /// </summary>
+    public static (int Dx, int Dy) ToAbsolute(int x, int y, int desktopLeft, int desktopTop, int desktopWidth, int desktopHeight)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(desktopWidth);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(desktopHeight);
+
+        static int Normalize(int value, int origin, int size)
+        {
+            if (size == 1)
+            {
+                return 0;
+            }
+
+            long offset = Math.Clamp((long)value - origin, 0, size - 1);
+            return (int)Math.Round(offset * 65535.0 / (size - 1));
+        }
+
+        return (Normalize(x, desktopLeft, desktopWidth), Normalize(y, desktopTop, desktopHeight));
+    }
+
+    /// <summary>Giá trị <c>mouseData</c> cho <c>MOUSEEVENTF_WHEEL</c>: Windows dương = cuộn lên nên đổi dấu.</summary>
+    public static int ToWheelData(int notches) => -notches * WheelDelta;
+
+    public static uint GetButtonFlag(int button, bool isDown) => button switch
+    {
+        1 => isDown ? MouseEventLeftDown : MouseEventLeftUp,
+        2 => isDown ? MouseEventMiddleDown : MouseEventMiddleUp,
+        3 => isDown ? MouseEventRightDown : MouseEventRightUp,
+        _ => throw new ArgumentOutOfRangeException(nameof(button), button, "Nút chuột phải là 1, 2 hoặc 3.")
+    };
+
+    private static (int Left, int Top, int Width, int Height) GetVirtualDesktop() => (
+        GetSystemMetrics(SmXVirtualScreen),
+        GetSystemMetrics(SmYVirtualScreen),
+        Math.Max(1, GetSystemMetrics(SmCxVirtualScreen)),
+        Math.Max(1, GetSystemMetrics(SmCyVirtualScreen)));
+
+    private static void Send(MouseInput mouse)
+    {
+        Span<Input> inputs = stackalloc Input[1];
+        inputs[0] = new Input { Type = InputMouse, Data = new InputUnion { Mouse = mouse } };
+        uint sent = SendInput(1, ref inputs[0], Marshal.SizeOf<Input>());
+        if (sent != 1)
+        {
+            // Bị chặn bởi UIPI (cửa sổ Admin/UAC) — giới hạn bảo mật của Windows, ghi nhận lỗi để log.
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "SendInput bị Windows từ chối.");
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseInput
+    {
+        public int Dx;
+        public int Dy;
+        public uint MouseData;
+        public uint Flags;
+        public uint Time;
+        public IntPtr ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KeyboardInput
+    {
+        public ushort VirtualKey;
+        public ushort ScanCode;
+        public uint Flags;
+        public uint Time;
+        public IntPtr ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputUnion
+    {
+        [FieldOffset(0)]
+        public MouseInput Mouse;
+
+        [FieldOffset(0)]
+        public KeyboardInput Keyboard;
+    }
+
+    /// <summary>INPUT của Win32: Sequential để runtime tự căn lề union đúng cả x86 (offset 4) và x64 (offset 8).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Input
+    {
+        public uint Type;
+        public InputUnion Data;
+    }
+
+    /// <summary>Kích thước struct INPUT gửi cho SendInput (x64 = 40 byte, x86 = 28 byte).</summary>
+    internal static int InputStructSize => Marshal.SizeOf<Input>();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint inputCount, ref Input inputs, int size);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+}
