@@ -2,7 +2,13 @@
 
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- UseWPF tắt implicit using System.IO; giữ lại cho code sẵn có (ControllerClient). -->
+    <Using Include="System.IO" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\RemoteDesktop.Core\RemoteDesktop.Core.csproj" />
