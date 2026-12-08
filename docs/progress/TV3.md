@@ -8,14 +8,30 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US06` — Giao diện `LauncherWindow` và `HostWindow`
-* **Nhánh Git hiện tại:** `feature/US06-host-ui`
+* **US đang làm / vừa xong:** Vừa hoàn thành `US07` — Giao diện `ConnectWindow`, `ControllerWindow` và `RemoteScreenView`
+* **Nhánh Git hiện tại:** `feature/US07-controller-ui`
 * **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`60/60 passed`)
-* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US06-host-ui` → `develop`, sau đó tách nhánh `feature/US07-controller-ui` để triển khai `ConnectWindow` và `ControllerWindow`.
+* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US07-controller-ui` → `develop`, sau đó chờ `US09` (Sprint 1) để triển khai `US13` (bắt phím trên `RemoteScreenView`) ở Sprint 2.
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US07 — Giao diện ConnectWindow, ControllerWindow & RemoteScreenView
+
+* **Ngày:** `2026-12-08`
+* **US / Nhánh:** `US07` (`feature/US07-controller-ui`)
+* **Đã hoàn thành:**
+  * [`src/RemoteDesktop.App/Controls/RemoteScreenView.xaml`](../../src/RemoteDesktop.App/Controls/RemoteScreenView.xaml) & [`RemoteScreenView.xaml.cs`](../../src/RemoteDesktop.App/Controls/RemoteScreenView.xaml.cs): Control hiển thị khung hình `Stretch="Uniform"` giữ nguyên tỷ lệ khi resize trên nền `#0F172A`.
+  * [`src/RemoteDesktop.App/Views/ConnectWindow.xaml`](../../src/RemoteDesktop.App/Views/ConnectWindow.xaml) & [`ConnectWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/ConnectWindow.xaml.cs): Validate IPv4, mật khẩu 6 ký tự (`PasswordHelper.IsValidPassword`), ghi nhớ IP lần trước vào `%LocalAppData%\RemoteDesktopMini\last_ip.txt`.
+  * [`src/RemoteDesktop.App/Views/ControllerWindow.xaml`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml) & [`ControllerWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs): Top Toolbar (Tiến trình, Chụp ảnh, Nguồn, Truyền file, Chat, Chất lượng, Toàn màn hình, Ngắt kết nối), Viewport `RemoteScreenView` và Bottom StatusBar.
+  * [`src/RemoteDesktop.App/Views/LauncherWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/LauncherWindow.xaml.cs): Mở `ConnectWindow` khi bấm **Mở chế độ Controller**.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`60/60 passed`)
+* **Cần thành viên tự kiểm tra (Manual):**
+  1. Chạy `dotnet run --project src/RemoteDesktop.App`, bấm **Mở chế độ Controller** để mở `ConnectWindow`.
+  2. Thử nhập IP sai hoặc mật khẩu sai định dạng để kiểm tra thông báo lỗi; nhập IPv4 + mật khẩu 6 ký tự hợp lệ và bấm **Kết nối** để mở `ControllerWindow`.
+  3. Resize `ControllerWindow` để kiểm tra `RemoteScreenView`, Toolbar và StatusBar hiển thị đúng bố cục.
+* **Ghi chú / Việc còn dở (nếu có):** Các nút trên Toolbar hiện hiển thị thông báo chờ `US20` (Sprint 2) và Sprint 3.
 
 ### US06 — Giao diện LauncherWindow & HostWindow
 

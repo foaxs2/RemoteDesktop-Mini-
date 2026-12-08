@@ -22,11 +22,10 @@ public partial class LauncherWindow : Window
 
     private void OnOpenControllerClick(object sender, RoutedEventArgs e)
     {
-        MessageBox.Show(
-            this,
-            "Chế độ Controller (ConnectWindow & ControllerWindow) đang được triển khai ở US07.",
-            "Thông báo",
-            MessageBoxButton.OK,
-            MessageBoxImage.Information);
+        var connectWindow = new ConnectWindow
+        {
+            Owner = this
+        };
+        connectWindow.ShowDialog();
     }
 }
