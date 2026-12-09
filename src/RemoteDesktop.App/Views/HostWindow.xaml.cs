@@ -7,6 +7,9 @@ using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
 using RemoteDesktop.Core.Security;
+using RemoteDesktop.Core.Transport;
+using RemoteDesktop.Host.Capture;
+using RemoteDesktop.Host.Server;
 
 namespace RemoteDesktop.App.Views;
 
@@ -19,9 +22,13 @@ public partial class HostWindow : Window
     ];
 
     private readonly ObservableCollection<string> _logs = new();
+    private readonly ITransportFactory _transportFactory = new TcpTransportFactory();
+    private readonly SemaphoreSlim _serverLock = new(1, 1);
     private string _currentPassword = string.Empty;
     private string _sharedFolder;
     private bool _isConnected;
+    private HostServer? _hostServer;
+    private VideoStreamServer? _videoServer;
 
     public HostWindow()
     {
@@ -34,6 +41,130 @@ public partial class HostWindow : Window
             "Shared");
 
         InitializeHostSession();
+        Loaded += async (_, _) => await StartServersAsync();
+        Closed += async (_, _) => await StopServersAsync();
+    }
+
+    // ---------- US09 (TV2): chạy kênh điều khiển 5000 + kênh hình 5001 ----------
+
+    private async Task StartServersAsync()
+    {
+        await _serverLock.WaitAsync();
+        try
+        {
+            _videoServer = new VideoStreamServer(_transportFactory);
+            _videoServer.LogMessage += AppendLog;
+            await _videoServer.StartAsync();
+            await StartControlServerLockedAsync();
+            AppendLog("Đã mở cổng 5000 (điều khiển) và 5001 (hình ảnh).");
+        }
+        catch (System.Net.Sockets.SocketException ex)
+        {
+            AppendLog($"Không mở được cổng 5000/5001: {ex.Message}. Có thể một Host khác đang chạy.");
+            UpdateConnectionStatus(isConnected: false, statusText: "Lỗi mở cổng");
+        }
+        finally
+        {
+            _serverLock.Release();
+        }
+    }
+
+    private async Task StartControlServerLockedAsync()
+    {
+        var sessionHandler = new ControlSessionHandler(_currentPassword, AskPermissionAsync);
+        var server = new HostServer(_transportFactory, sessionHandler);
+        server.LogMessage += AppendLog;
+        server.ConnectionError += ex => AppendLog($"Lỗi kết nối: {ex.Message}");
+        server.SessionAuthenticated += OnSessionAuthenticated;
+        server.SessionEnded += OnSessionEnded;
+        await server.StartAsync();
+        _hostServer = server;
+    }
+
+    /// <summary>Dừng rồi mở lại kênh 5000 — dùng khi đổi mật khẩu hoặc chủ máy bấm Ngắt kết nối.</summary>
+    private async Task RestartControlServerAsync()
+    {
+        await _serverLock.WaitAsync();
+        try
+        {
+            if (_hostServer is not null)
+            {
+                await _hostServer.DisposeAsync();
+                _hostServer = null;
+            }
+
+            if (_videoServer is not null)
+            {
+                await StartControlServerLockedAsync();
+            }
+        }
+        catch (System.Net.Sockets.SocketException ex)
+        {
+            AppendLog($"Không mở lại được cổng 5000: {ex.Message}");
+        }
+        finally
+        {
+            _serverLock.Release();
+        }
+    }
+
+    private async Task StopServersAsync()
+    {
+        await _serverLock.WaitAsync();
+        try
+        {
+            if (_hostServer is not null)
+            {
+                await _hostServer.DisposeAsync();
+                _hostServer = null;
+            }
+
+            if (_videoServer is not null)
+            {
+                await _videoServer.DisposeAsync();
+                _videoServer = null;
+            }
+        }
+        finally
+        {
+            _serverLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Hộp thoại Cho phép / Từ chối tối giản để chạy được US09.
+    /// US05 (TV1) sẽ thay bằng hộp thoại thật có đếm ngược 30 giây.
+    /// </summary>
+    private Task<bool> AskPermissionAsync(IPEndPoint controller, CancellationToken cancellationToken)
+    {
+        return Dispatcher.InvokeAsync(() =>
+        {
+            AppendLog($"Controller {controller.Address} yêu cầu kết nối, đang chờ chủ máy cho phép...");
+            MessageBoxResult result = MessageBox.Show(
+                this,
+                $"Máy {controller.Address} muốn xem và điều khiển máy tính này.\n\nCho phép kết nối?",
+                "Yêu cầu kết nối",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question,
+                MessageBoxResult.No);
+            bool approved = result == MessageBoxResult.Yes;
+            AppendLog(approved ? "Chủ máy đã cho phép." : "Chủ máy đã từ chối.");
+            return approved;
+        }).Task;
+    }
+
+    private void OnSessionAuthenticated(IPEndPoint controller, string sessionToken)
+    {
+        _videoServer?.SetSessionToken(sessionToken);
+        Dispatcher.InvokeAsync(() =>
+            UpdateConnectionStatus(isConnected: true, statusText: $"Đang được điều khiển bởi {controller.Address}"));
+    }
+
+    private void OnSessionEnded(IPEndPoint controller)
+    {
+        _videoServer?.SetSessionToken(null);
+        AppendLog($"Phiên với {controller.Address} đã kết thúc.");
+        Dispatcher.InvokeAsync(() => UpdateConnectionStatus(isConnected: false, statusText: "Đang chờ kết nối"));
     }
 
     private void InitializeHostSession()
@@ -163,9 +294,11 @@ public partial class HostWindow : Window
         AppendLog("Đã sao chép mật khẩu phiên.");
     }
 
-    private void OnChangePasswordClick(object sender, RoutedEventArgs e)
+    private async void OnChangePasswordClick(object sender, RoutedEventArgs e)
     {
         RegeneratePassword(logChange: true);
+        // Mật khẩu nằm trong ControlSessionHandler nên phải mở lại kênh 5000 để áp dụng (phiên đang chạy sẽ bị ngắt).
+        await RestartControlServerAsync();
     }
 
     private void OnSelectSharedFolderClick(object sender, RoutedEventArgs e)
@@ -184,12 +317,14 @@ public partial class HostWindow : Window
         }
     }
 
-    private void OnDisconnectClick(object sender, RoutedEventArgs e)
+    private async void OnDisconnectClick(object sender, RoutedEventArgs e)
     {
         if (_isConnected)
         {
             UpdateConnectionStatus(isConnected: false, statusText: "Đã ngắt kết nối");
             AppendLog("Chủ máy đã ngắt kết nối phiên hiện tại.");
+            _videoServer?.SetSessionToken(null);
+            await RestartControlServerAsync();
         }
         else
         {
