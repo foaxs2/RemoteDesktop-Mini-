@@ -8,14 +8,34 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** `US09` nối dây App xong (Host chạy 5000 + 5001, Controller kết nối → xác thực → xem hình) — **chờ test tay 2 máy**; `US12` lõi đã merge (PR #11), `US09` lõi (PR #10), `US08` (PR #8); `US22` spike nằm trên nhánh local `spike/h264` (chưa push, chờ đo)
-* **Nhánh Git hiện tại:** `feature/US09-app-wiring` (tách từ `develop` @ `8fc73c8`)
-* **Trạng thái Build / Test:** `dotnet build -c Release` 0 Error · `dotnet test -c Release` 129/129 passed
-* **Bước tiếp theo khi mở phiên mới:** Test tay US09 trên 2 máy (xem nhật ký bên dưới); sau đó nối dây App cho `US12` (gửi `SCREEN_INFO` sau `AUTH_OK`, `MessageHandler` → `MouseCommandHandler`, sự kiện chuột của `RemoteScreenView` → `InputCoordinateMapper` → `RemoteMouseInput`); đo spike `US22`.
+* **US đang làm / vừa xong:** `US12` nối dây App xong (Host gửi `SCREEN_INFO` + thực thi chuột bằng `SendInput`, Controller bắt chuột trên màn hình nhận được) — **chờ test tay 2 máy**; `US09` nối dây đã merge (PR #12), `US12` lõi (PR #11), `US09` lõi (PR #10), `US08` (PR #8); `US22` spike nằm trên nhánh local `spike/h264` (chưa push, chờ đo)
+* **Nhánh Git hiện tại:** `feature/US12-app-wiring` (tách từ `develop` @ `65d44c2`)
+* **Trạng thái Build / Test:** `dotnet build -c Release` 0 Error · `dotnet test -c Release` 132/132 passed
+* **Bước tiếp theo khi mở phiên mới:** Test tay `US09` + `US12` trên 2 máy (xem nhật ký bên dưới), đạt thì chuyển `Done` trên Google Sheets; đo spike `US22`; `US27` chờ `US21` (TV1).
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US12 (phần 2) — Nối dây App: SCREEN_INFO + điều khiển chuột
+
+* **Ngày:** `2026-12-09`
+* **US / Nhánh:** `US12` (`feature/US12-app-wiring`)
+* **Sửa file của thành viên khác** (TV2 được phép, ghi lại để TV1/TV3/TV4 nắm):
+
+  | File | Chủ sở hữu | Nội dung sửa |
+  | :--- | :-: | :--- |
+  | `src/RemoteDesktop.Host/Server/HostServer.cs` | TV4 (US03/US04) | **Chỉ thêm** thuộc tính `ScreenInfoProvider` (`Func<ProtocolMessage>?`): nếu được gán, Host gửi gói đó **ngay sau `AUTH_OK`** (đúng PROTOCOL.md §6.1). Để `null` thì giữ hành vi cũ (có test chứng minh). |
+  | `src/RemoteDesktop.App/Views/HostWindow.xaml.cs` | TV3 (US06) | Gán `ScreenInfoProvider = MouseCommandHandler.CreateScreenInfo` (độ phân giải vật lý nhờ `PerMonitorV2`) và `MessageHandler` chuyển gói `MOUSE_*` sang `MouseCommandHandler` + `Win32InputSimulator`; log cảnh báo (payload sai, `SendInput` bị UAC chặn) vào Nhật ký phiên. |
+  | `src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs` | TV3 (US07) | Nhận `SCREEN_INFO` → StatusBar `Độ phân giải Host: W×H`; bắt `MouseMove/Down/Up/Wheel` trên `ScreenView` → `InputCoordinateMapper` (bỏ qua viền đen; đang giữ nút thì kẹp về mép) → `RemoteMouseInput` (throttle 30 ms) → `ControllerClient.SendAsync`; `CaptureMouse` khi kéo thả; cuộn đổi dấu + cộng dồn cho touchpad; mất focus / mất capture / đóng cửa sổ thì nhả mọi nút (chờ tối đa 0.5 s cho gói nhả kịp gửi). Không sửa `RemoteScreenView` (chỉ đăng ký sự kiện từ bên ngoài, tránh đụng `US13` của TV3). |
+
+* **File của TV2:** `src/RemoteDesktop.Tests/MouseWiringTests.cs` (mới, 3 test): `SCREEN_INFO` gửi ngay sau `AUTH_OK` và Controller đọc được 1920×1080; không gán `ScreenInfoProvider` thì không gửi; click (400, 300) trên view 960×540 + cuộn đi qua kênh 5000 thật tới Host → chuột giả nhận đúng `move 800,600`, `down 1`, `up 1`, `wheel -3`.
+* **Kết quả kiểm thử tự động:** `dotnet build` (OK, 0 Warning) · `dotnet test` (`132/132 passed`, chạy 3 lần liên tiếp đều xanh). Không gặp lỗi build/test.
+* **Cần thành viên tự kiểm tra (Manual, 2 máy cùng LAN):**
+  1. Kết nối như `US09`; StatusBar Controller hiện `Độ phân giải Host: 1920×1080` (hoặc độ phân giải thật của Host).
+  2. Click lên icon trên Desktop Host → chuột Host tới đúng chỗ (±2 px); double-click mở icon, chuột phải hiện menu, kéo thả file sang thư mục khác, cuộn trang web.
+  3. Lặp lại khi máy Host bật Scale 125%; thử click lên viền đen (không có gì xảy ra) và Alt+Tab khỏi cửa sổ Controller khi đang giữ chuột (Host không bị kẹt nút).
+* **Ghi chú / Việc còn dở (nếu có):** Cửa sổ chạy quyền Admin/UAC trên Host không nhận được chuột (giới hạn UIPI của Windows) — ghi vào báo cáo. Bàn phím là `US13` (TV3).
 
 ### US09 (phần 2) — Nối dây App: Host chạy kênh 5000/5001, Controller xem màn hình
 

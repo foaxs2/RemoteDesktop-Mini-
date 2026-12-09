@@ -9,6 +9,7 @@ using Microsoft.Win32;
 using RemoteDesktop.Core.Security;
 using RemoteDesktop.Core.Transport;
 using RemoteDesktop.Host.Capture;
+using RemoteDesktop.Host.Input;
 using RemoteDesktop.Host.Server;
 
 namespace RemoteDesktop.App.Views;
@@ -29,6 +30,7 @@ public partial class HostWindow : Window
     private bool _isConnected;
     private HostServer? _hostServer;
     private VideoStreamServer? _videoServer;
+    private readonly MouseCommandHandler _mouseHandler = new(new Win32InputSimulator());
 
     public HostWindow()
     {
@@ -41,6 +43,7 @@ public partial class HostWindow : Window
             "Shared");
 
         InitializeHostSession();
+        _mouseHandler.LogMessage += AppendLog;
         Loaded += async (_, _) => await StartServersAsync();
         Closed += async (_, _) => await StopServersAsync();
     }
@@ -77,6 +80,18 @@ public partial class HostWindow : Window
         server.ConnectionError += ex => AppendLog($"Lỗi kết nối: {ex.Message}");
         server.SessionAuthenticated += OnSessionAuthenticated;
         server.SessionEnded += OnSessionEnded;
+
+        // US12 (TV2): báo độ phân giải vật lý ngay sau AUTH_OK và thực thi gói chuột bằng SendInput.
+        server.ScreenInfoProvider = MouseCommandHandler.CreateScreenInfo;
+        server.MessageHandler = (_, message, _) =>
+        {
+            if (MouseCommandHandler.IsMouseMessage(message.Type))
+            {
+                _mouseHandler.Handle(message);
+            }
+
+            return Task.CompletedTask;
+        };
         await server.StartAsync();
         _hostServer = server;
     }

@@ -54,6 +54,12 @@ public sealed class HostServer : IAsyncDisposable
 
     public Func<IPEndPoint, ProtocolMessage, CancellationToken, Task>? MessageHandler { get; set; }
 
+    /// <summary>
+    /// US12: tạo gói <c>SCREEN_INFO|rộng|cao</c> gửi ngay sau <c>AUTH_OK</c> (PROTOCOL.md §6.1).
+    /// Để <c>null</c> thì không gửi (giữ hành vi cũ).
+    /// </summary>
+    public Func<ProtocolMessage>? ScreenInfoProvider { get; set; }
+
     public IPEndPoint LocalEndpoint =>
         _listener.LocalEndpoint as IPEndPoint
         ?? throw new InvalidOperationException("Host chưa mở cổng lắng nghe.");
@@ -124,6 +130,11 @@ public sealed class HostServer : IAsyncDisposable
                 if (sessionToken is null)
                 {
                     return;
+                }
+
+                if (ScreenInfoProvider is { } screenInfo)
+                {
+                    await messageIO.WriteAsync(screenInfo(), cancellationToken).ConfigureAwait(false);
                 }
 
                 LogMessage?.Invoke($"Controller {remoteEndpoint.Address} đã kết nối");
