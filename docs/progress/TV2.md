@@ -8,14 +8,38 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** `US12` xong phần lõi chuột + test tự động; `US09` lõi đã merge (PR #10), `US08` đã merge (PR #8)
-* **Nhánh Git hiện tại:** `feature/US12-mouse` (tách từ `develop` @ `1e43ba4`)
-* **Trạng thái Build / Test:** `dotnet build -c Release` 0 Error · `dotnet test -c Release` 126/126 passed
-* **Bước tiếp theo khi mở phiên mới:** Nối dây App cho `US09` + `US12` (Host: gửi `SCREEN_INFO` sau `AUTH_OK`, chuyển token cho `VideoStreamServer`, `MessageHandler` → `MouseCommandHandler`; Controller: `FrameReceiver` → `RemoteScreenView`, sự kiện chuột → `InputCoordinateMapper` → `RemoteMouseInput`) — cần thống nhất với TV1 (`US05`) / TV3 / TV4. Sau đó `US22` (spike H.264).
+* **US đang làm / vừa xong:** `US09` nối dây App xong (Host chạy 5000 + 5001, Controller kết nối → xác thực → xem hình) — **chờ test tay 2 máy**; `US12` lõi đã merge (PR #11), `US09` lõi (PR #10), `US08` (PR #8); `US22` spike nằm trên nhánh local `spike/h264` (chưa push, chờ đo)
+* **Nhánh Git hiện tại:** `feature/US09-app-wiring` (tách từ `develop` @ `8fc73c8`)
+* **Trạng thái Build / Test:** `dotnet build -c Release` 0 Error · `dotnet test -c Release` 129/129 passed
+* **Bước tiếp theo khi mở phiên mới:** Test tay US09 trên 2 máy (xem nhật ký bên dưới); sau đó nối dây App cho `US12` (gửi `SCREEN_INFO` sau `AUTH_OK`, `MessageHandler` → `MouseCommandHandler`, sự kiện chuột của `RemoteScreenView` → `InputCoordinateMapper` → `RemoteMouseInput`); đo spike `US22`.
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US09 (phần 2) — Nối dây App: Host chạy kênh 5000/5001, Controller xem màn hình
+
+* **Ngày:** `2026-12-09`
+* **US / Nhánh:** `US09` (`feature/US09-app-wiring`)
+* **Được phép sửa code của thành viên khác** (theo yêu cầu của TV2, ghi lại tại đây để TV1/TV3/TV4 nắm):
+
+  | File | Chủ sở hữu | Nội dung sửa |
+  | :--- | :-: | :--- |
+  | `src/RemoteDesktop.Host/Server/HostServer.cs` | TV4 (US03/US04) | **Chỉ thêm**, không đổi hành vi cũ: 2 sự kiện `SessionAuthenticated(IPEndPoint, token)` (gọi ngay sau `AUTH_OK`) và `SessionEnded(IPEndPoint)` (gọi trong `finally` khi phiên đã xác thực kết thúc) + biến cục bộ `authenticated`. |
+  | `src/RemoteDesktop.App/Views/HostWindow.xaml.cs` | TV3 (US06) | Khi cửa sổ mở: chạy `VideoStreamServer` (5001) + `HostServer` (5000) với mật khẩu đang hiển thị; `SessionAuthenticated` → `SetSessionToken(token)` + trạng thái "Đang được điều khiển bởi …"; `SessionEnded` → `SetSessionToken(null)` + trạng thái chờ; log của 2 server vào Nhật ký phiên; **Đổi mật khẩu** và **Ngắt kết nối** mở lại kênh 5000 (ngắt phiên đang chạy); đóng cửa sổ dừng cả 2 server; báo lỗi khi cổng 5000/5001 đang bận. Hộp thoại Cho phép/Từ chối **tạm thời** bằng `MessageBox` (Yes/No). |
+  | `src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs` | TV3 (US07) | Khi cửa sổ mở: `ControllerClient` kết nối 5000 + `AuthenticateAsync` → `FrameReceiver` mở 5001 bằng token; khung hình vẽ lên `ScreenView` qua `Dispatcher` (chỉ giữ khung mới nhất, tối đa 1 lần vẽ chờ → không phình RAM); StatusBar hiện trạng thái kết nối, `Khung hình: W×H`, `FPS`, `Ping`; lỗi sai mật khẩu / bị từ chối / không kết nối được hiện `MessageBox` tiếng Việt; Ngắt kết nối / đóng cửa sổ giải phóng cả 2 kênh. |
+
+* **File của TV2:** `src/RemoteDesktop.Tests/HostSessionEventsTests.cs` (mới, 3 test): token Host báo ra trùng token Controller nhận + `SessionEnded` khi Controller ngắt; bị từ chối / sai mật khẩu không phát sự kiện; nối dây giống App thật — xác thực xong mới xem được hình, Controller ngắt 5000 thì kênh hình 5001 tự đóng.
+* **Kết quả kiểm thử tự động:** `dotnet build` (OK, 0 Warning) · `dotnet test` (`129/129 passed`, chạy 3 lần liên tiếp đều xanh).
+* **Cần thành viên tự kiểm tra (Manual, 2 máy cùng LAN):**
+  1. Máy Host: `dotnet run --project src/RemoteDesktop.App` → **Mở chế độ Host**, ghi IP + mật khẩu; Nhật ký phải có dòng "Đã mở cổng 5000 (điều khiển) và 5001 (hình ảnh)." (lần đầu Windows hỏi tường lửa → bấm *Allow*).
+  2. Máy Controller: **Mở chế độ Controller** → nhập IP + mật khẩu → Host bấm **Yes** → thấy màn hình Host; gõ Notepad trên Host thấy trên Controller ≤ 1 s; StatusBar `FPS ≥ 8`, có `Ping`.
+  3. Để chạy 10 phút, theo dõi RAM `RemoteDesktop.App` trong Task Manager ở cả 2 máy (không tăng dần). Thử thêm: sai mật khẩu, Host bấm **No**, Host bấm **Ngắt kết nối** (Controller báo mất kết nối).
+* **Ghi chú / Việc còn dở (nếu có):**
+  * Hộp thoại cho phép hiện **chưa có đếm ngược 30 s** → `US05` (TV1) thay bằng hộp thoại thật (chỉ cần sửa `AskPermissionAsync` trong `HostWindow.xaml.cs`).
+  * Chưa giới hạn 1 phiên (`BUSY`) và chưa tự dọn phiên khi mất `PING` 15 s → `US15` (TV1).
+  * `ResolutionText` đang hiện kích thước khung đã scale; độ phân giải thật của Host sẽ lấy từ `SCREEN_INFO` khi nối dây `US12`.
+  * Đổi mật khẩu khi đang có hộp thoại cho phép mở: kênh 5000 chỉ mở lại sau khi chủ máy trả lời hộp thoại.
 
 ### US12 — Điều khiển chuột (`InputCoordinateMapper` + `RemoteMouseInput` + `Win32InputSimulator`)
 

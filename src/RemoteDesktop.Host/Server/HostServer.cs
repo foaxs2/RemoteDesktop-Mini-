@@ -43,6 +43,15 @@ public sealed class HostServer : IAsyncDisposable
 
     public event Action<Exception>? ConnectionError;
 
+    /// <summary>
+    /// US09: phiên vừa nhận <c>AUTH_OK</c>. Tham số: địa chỉ Controller và token phiên (Base64) —
+    /// dùng để mở kênh phụ (<c>VideoStreamServer.SetSessionToken</c>, kênh file 5002...).
+    /// </summary>
+    public event Action<IPEndPoint, string>? SessionAuthenticated;
+
+    /// <summary>US09: phiên đã xác thực vừa kết thúc (Controller ngắt, lỗi mạng hoặc Host dừng).</summary>
+    public event Action<IPEndPoint>? SessionEnded;
+
     public Func<IPEndPoint, ProtocolMessage, CancellationToken, Task>? MessageHandler { get; set; }
 
     public IPEndPoint LocalEndpoint =>
@@ -92,6 +101,7 @@ public sealed class HostServer : IAsyncDisposable
         using (client)
         {
             IPEndPoint remoteEndpoint = (IPEndPoint)client.Client.RemoteEndPoint!;
+            bool authenticated = false;
 
             try
             {
@@ -117,6 +127,8 @@ public sealed class HostServer : IAsyncDisposable
                 }
 
                 LogMessage?.Invoke($"Controller {remoteEndpoint.Address} đã kết nối");
+                authenticated = true;
+                SessionAuthenticated?.Invoke(remoteEndpoint, sessionToken);
 
                 while (!cancellationToken.IsCancellationRequested)
                 {
@@ -155,6 +167,13 @@ public sealed class HostServer : IAsyncDisposable
             catch (ProtocolException ex)
             {
                 ConnectionError?.Invoke(ex);
+            }
+            finally
+            {
+                if (authenticated)
+                {
+                    SessionEnded?.Invoke(remoteEndpoint);
+                }
             }
         }
     }
