@@ -1,8 +1,10 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using RemoteDesktop.Controller.Client;
 using RemoteDesktop.Controller.Rendering;
+using RemoteDesktop.Core.Protocol;
 using RemoteDesktop.Core.Transport;
 
 namespace RemoteDesktop.App.Views;
@@ -18,6 +20,9 @@ public partial class ControllerWindow : Window
     private BitmapSource? _pendingFrame;
     private int _renderScheduled;
     private bool _closing;
+    private RemoteMouseInput? _mouse;
+    private HostScreenInfo? _hostScreen;
+    private int _wheelRemainder;
 
     public ControllerWindow(string hostIp, string password)
     {
@@ -31,6 +36,14 @@ public partial class ControllerWindow : Window
         // US09 (TV2): tự kết nối 5000 → xác thực → mở kênh hình 5001 khi cửa sổ hiện lên.
         Loaded += async (_, _) => await ConnectAndStreamAsync();
         Closed += async (_, _) => await CleanupAsync();
+
+        // US12 (TV2): bắt chuột trên vùng hiển thị màn hình Host.
+        ScreenView.MouseMove += OnScreenMouseMove;
+        ScreenView.MouseDown += OnScreenMouseDown;
+        ScreenView.MouseUp += OnScreenMouseUp;
+        ScreenView.MouseWheel += OnScreenMouseWheel;
+        ScreenView.LostMouseCapture += (_, _) => _mouse?.ReleaseAll();
+        Deactivated += (_, _) => _mouse?.ReleaseAll();
     }
 
     private async Task ConnectAndStreamAsync()
@@ -40,6 +53,10 @@ public partial class ControllerWindow : Window
         _client.StatusChanged += (_, e) => Dispatcher.InvokeAsync(() => ShowStatus(e.Status, e.ErrorMessage));
         _client.PingUpdated += ping => Dispatcher.InvokeAsync(() => PingText.Text = $"Ping: {ping} ms");
         _client.ConnectionError += message => Dispatcher.InvokeAsync(() => OnConnectionLost(message));
+        _client.MessageReceived += OnControlMessage;
+
+        ControllerClient client = _client;
+        _mouse = new RemoteMouseInput((message, ct) => client.SendAsync(message, ct));
 
         string sessionToken;
         try
@@ -104,8 +121,113 @@ public partial class ControllerWindow : Window
         }
 
         ScreenView.UpdateFrame(frame);
-        ResolutionText.Text = $"Khung hình: {frame.PixelWidth}×{frame.PixelHeight}";
+        if (_hostScreen is null)
+        {
+            ResolutionText.Text = $"Khung hình: {frame.PixelWidth}×{frame.PixelHeight}";
+        }
     }
+
+    // ---------- US12 (TV2): SCREEN_INFO + chuột ----------
+
+    private void OnControlMessage(ProtocolMessage message)
+    {
+        if (HostScreenInfo.TryParse(message, out HostScreenInfo info))
+        {
+            Dispatcher.InvokeAsync(() =>
+            {
+                _hostScreen = info;
+                ResolutionText.Text = $"Độ phân giải Host: {info.Width}×{info.Height}";
+            });
+        }
+    }
+
+    /// <summary>Quy đổi vị trí chuột trên ScreenView sang pixel Host; khi đang giữ nút thì kẹp về mép ảnh.</summary>
+    private bool TryGetHostPoint(MouseEventArgs e, bool clampToImage, out int x, out int y)
+    {
+        x = 0;
+        y = 0;
+        if (_hostScreen is not { } host || _mouse is null || _client?.Status != ControllerConnectionStatus.Connected)
+        {
+            return false;
+        }
+
+        Point p = e.GetPosition(ScreenView);
+        return clampToImage
+            ? InputCoordinateMapper.TryMapToHostClamped(p.X, p.Y, ScreenView.ActualWidth, ScreenView.ActualHeight, host, out x, out y)
+            : InputCoordinateMapper.TryMapToHost(p.X, p.Y, ScreenView.ActualWidth, ScreenView.ActualHeight, host, out x, out y);
+    }
+
+    private void OnScreenMouseMove(object sender, MouseEventArgs e)
+    {
+        bool dragging = _mouse?.PressedButtons.Count > 0;
+        if (TryGetHostPoint(e, dragging, out int x, out int y))
+        {
+            _mouse!.MoveTo(x, y);
+        }
+    }
+
+    private void OnScreenMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        ScreenView.Focus();
+        if (ToRemoteButton(e.ChangedButton) is not { } button || !TryGetHostPoint(e, clampToImage: false, out int x, out int y))
+        {
+            return;
+        }
+
+        _mouse!.MoveTo(x, y);
+        _mouse.Press(button);
+        ScreenView.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnScreenMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_mouse is null || ToRemoteButton(e.ChangedButton) is not { } button || !_mouse.PressedButtons.Contains(button))
+        {
+            return;
+        }
+
+        if (TryGetHostPoint(e, clampToImage: true, out int x, out int y))
+        {
+            _mouse.MoveTo(x, y);
+        }
+
+        _mouse.Release(button);
+        if (_mouse.PressedButtons.Count == 0)
+        {
+            ScreenView.ReleaseMouseCapture();
+        }
+
+        e.Handled = true;
+    }
+
+    private void OnScreenMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!TryGetHostPoint(e, clampToImage: false, out int x, out int y))
+        {
+            return;
+        }
+
+        // WPF: Delta dương = cuộn lên (120 / nấc). PROTOCOL.md: âm = cuộn lên → đổi dấu; cộng dồn cho touchpad.
+        _wheelRemainder += e.Delta;
+        int notches = _wheelRemainder / 120;
+        if (notches != 0)
+        {
+            _wheelRemainder -= notches * 120;
+            _mouse!.MoveTo(x, y);
+            _mouse.Wheel(-notches);
+        }
+
+        e.Handled = true;
+    }
+
+    private static RemoteMouseButton? ToRemoteButton(MouseButton button) => button switch
+    {
+        MouseButton.Left => RemoteMouseButton.Left,
+        MouseButton.Middle => RemoteMouseButton.Middle,
+        MouseButton.Right => RemoteMouseButton.Right,
+        _ => null
+    };
 
     private void ShowStatus(ControllerConnectionStatus status, string? error)
     {
@@ -152,6 +274,23 @@ public partial class ControllerWindow : Window
     {
         _closing = true;
         _lifetime.Cancel();
+        RemoteMouseInput? mouse = _mouse;
+        _mouse = null;
+        if (mouse is not null)
+        {
+            // Nhả nút đang giữ và chờ tối đa 0.5 s cho gói nhả kịp gửi, tránh kẹt chuột trên Host.
+            mouse.ReleaseAll();
+            try
+            {
+                await mouse.FlushAsync().WaitAsync(TimeSpan.FromMilliseconds(500));
+            }
+            catch (TimeoutException)
+            {
+            }
+
+            await mouse.DisposeAsync();
+        }
+
         if (_frameReceiver is not null)
         {
             await _frameReceiver.DisposeAsync();
