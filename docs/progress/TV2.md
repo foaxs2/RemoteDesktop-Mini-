@@ -8,14 +8,26 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** `US22` đưa công cụ spike H.264 + `docs/SPIKE-H264.md` vào `develop` — **chờ đo trên 2 máy** để chốt Go/No-go; `US12` nối dây đã merge (PR #13), `US09` nối dây (PR #12), `US12` lõi (PR #11), `US09` lõi (PR #10), `US08` (PR #8) — `US09` + `US12` chờ test tay 2 máy
-* **Nhánh Git hiện tại:** `feature/US22-spike-h264` (tách từ `develop` @ `5e8beb4`)
+* **US đang làm / vừa xong:** `US22` đợt 1 đã đo trên 1 máy (H.264 20–30 FPS, CPU ~3–6%, ~256 KB/s ≈ ít hơn MJPEG 7–9 lần) + sửa 2 lỗi công cụ spike — **còn đo độ trễ, tình huống B/C và 2 máy** để chốt Go/No-go; `US12` nối dây đã merge (PR #13), `US09` nối dây (PR #12), `US12` lõi (PR #11), `US09` lõi (PR #10), `US08` (PR #8) — `US09` + `US12` chờ test tay 2 máy
+* **Nhánh Git hiện tại:** `feature/US22-spike-fixes` (tách từ `develop` @ `8e75eb2`)
 * **Trạng thái Build / Test:** Solution `dotnet build -c Release` 0 Error · `dotnet test -c Release` 132/132 passed · Spike `dotnet build spike/H264Spike -c Release` 0 Error
-* **Bước tiếp theo khi mở phiên mới:** (1) Test tay `US09` + `US12` trên 2 máy, đạt thì chuyển `Done` trên Google Sheets. (2) Cài FFmpeg trên 2 máy, đo spike theo `docs/SPIKE-H264.md` mục 3, điền mục 4, chốt Go/No-go mục 6 (spike còn ~7/8 giờ). (3) `US27` chờ `US21` (TV1); `US28` chờ `US22` + `US27`.
+* **Bước tiếp theo khi mở phiên mới:** (1) Test tay `US09` + `US12` trên 2 máy, đạt thì chuyển `Done` trên Google Sheets. (2) Đo đợt 2 của spike (độ trễ, gõ chữ, phát video, 2 máy) theo `docs/SPIKE-H264.md` mục 3, điền mục 4.2b, chốt Go/No-go mục 6 (spike đã dùng ~2/8 giờ); nhóm quyết định tiêu chí 5 (+≈ 202 MB, GPL) và 6 (đóng gói vào giao thức). (3) `US27` chờ `US21` (TV1); `US28` chờ `US22` + `US27`.
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US22 (đợt 1) — Đo trên 1 máy + sửa công cụ spike
+
+* **Ngày:** `2026-12-09`
+* **US / Nhánh:** `US22` (`feature/US22-spike-fixes`)
+* **Đã hoàn thành:**
+  * Cài FFmpeg 9.0.2 essentials (`winget install Gyan.FFmpeg.Essentials --location D:\Tools\FFmpeg`, 314 MB, có `libx264` + `gdigrab` + `ffplay`).
+  * Đo trên 1 máy (Ryzen 9 5900HX, 1920×1080 @125%, loopback) theo yêu cầu TV2: H.264 giữ **20,0 FPS** (và **29,9 FPS** khi đặt 30), CPU ffmpeg **~3–6% toàn máy** (< 1 nhân), **~256–260 KB/s**; MJPEG cùng điều kiện **1856–2278 KB/s** → H.264 tiết kiệm băng thông ~7–9 lần. Ghi vào `docs/SPIKE-H264.md` mục 4.1, 4.2a, 4.3 (ffmpeg.exe 100,5 MB + ffplay.exe 102 MB ≈ 202 MB) và đối chiếu tiêu chí ở mục 6.
+  * `spike/H264Spike/Program.cs` sửa 2 lỗi phát hiện khi đo: (1) `--codec mjpeg` không lên hình vì MJPEG bị gói trong MPEG-TS và ffplay `-probesize 32` không dò được → MJPEG dùng định dạng `mjpeg` thô, ffplay được khai báo sẵn `-f` theo codec (Controller nhận thêm `--codec`); (2) Host văng `Unhandled exception` (`IOException`) khi Controller ngắt → bắt `IOException`/Ctrl+C trong vòng chép, vẫn in TỔNG KẾT.
+* **Kết quả kiểm thử:** Spike build 0 Error; chạy lại đầu-cuối 25 s cho cả MJPEG và H.264: lên hình, không còn lỗi, Host in TỔNG KẾT khi Controller ngắt. Solution `dotnet build` 0 Error · `dotnet test` 132/132 passed.
+* **Cần thành viên tự kiểm tra (Manual):** đo độ trễ (chụp Stopwatch + ffplay), tình huống B (gõ Notepad) và C (phát video), rồi chạy trên 2 máy thật → điền mục 4.2b và chốt mục 6.
+* **Ghi chú:** Spike đã dùng ~2/8 giờ. Nhóm cần quyết định tiêu chí 5 (+≈ 202 MB, giấy phép GPL-3.0) — nếu không chấp nhận thì No-go dù số liệu tốt.
 
 ### US22 — Spike H.264 (FFmpeg)
 

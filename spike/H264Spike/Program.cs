@@ -115,15 +115,7 @@ internal static class Program
         _ = PumpStderrAsync(ffplay, "ffplay");
 
         await using NetworkStream network = client.GetStream();
-        try
-        {
-            await CopyWithStatsAsync(network, ffplay.StandardInput.BaseStream, ffplay, "Controller", cancellationToken);
-        }
-        catch (IOException) when (ffplay.HasExited)
-        {
-            Console.WriteLine("[Controller] Cửa sổ ffplay đã đóng.");
-        }
-
+        await CopyWithStatsAsync(network, ffplay.StandardInput.BaseStream, ffplay, "Controller", cancellationToken);
         StopProcess(ffplay);
         return 0;
     }
@@ -147,14 +139,31 @@ internal static class Program
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            int read = await source.ReadAsync(buffer, cancellationToken);
-            if (read == 0)
+            int read;
+            try
             {
+                read = await source.ReadAsync(buffer, cancellationToken);
+                if (read == 0)
+                {
+                    Console.WriteLine($"[{role}] Nguồn dữ liệu đã đóng.");
+                    break;
+                }
+
+                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                await destination.FlushAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                // Ctrl+C: vẫn in TỔNG KẾT bên dưới.
+                break;
+            }
+            catch (IOException)
+            {
+                // Bên kia ngắt kết nối hoặc cửa sổ ffplay bị đóng — kết thúc bình thường, không văng lỗi.
+                Console.WriteLine($"[{role}] Kết nối/tiến trình phía bên kia đã đóng.");
                 break;
             }
 
-            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-            await destination.FlushAsync(cancellationToken);
             bytesThisSecond += read;
             totalBytes += read;
 
@@ -225,7 +234,8 @@ internal static class Program
             US22 Spike H.264 — cần ffmpeg.exe (Host) và ffplay.exe (Controller) trong PATH hoặc --ffmpeg/--ffplay.
 
               Host:       dotnet run --project spike/H264Spike -- host [--codec h264|mjpeg] [--fps 20] [--bitrate 2M] [--scale 0.7] [--port 5003]
-              Controller: dotnet run --project spike/H264Spike -- controller --host <IP Host> [--port 5003]
+              Controller: dotnet run --project spike/H264Spike -- controller --host <IP Host> [--codec h264|mjpeg] [--port 5003]
+              (Host và Controller phải dùng cùng --codec.)
 
             Mở tường lửa cổng 5003 trên Host. Ctrl+C để dừng và in TỔNG KẾT.
             """);
@@ -320,20 +330,27 @@ internal static class FfmpegArguments
             Add(info, "-c:v", "mjpeg", "-q:v", "6", "-pix_fmt", "yuvj420p");
         }
 
-        Add(info, "-f", "mpegts", "-flush_packets", "1", "pipe:1");
+        Add(info, "-f", ContainerFormat(o.Codec), "-flush_packets", "1", "pipe:1");
         return info;
     }
 
     public static ProcessStartInfo CreatePlayer(SpikeOptions o)
     {
         var info = NewInfo(o.FfplayPath, redirectStdin: true, redirectStdout: false);
+        // Khai báo sẵn định dạng đầu vào: với -probesize 32 ffplay không tự dò được MJPEG trong luồng.
         Add(info, "-hide_banner", "-loglevel", "error",
             "-fflags", "nobuffer", "-flags", "low_delay", "-framedrop",
             "-probesize", "32", "-analyzeduration", "0", "-sync", "ext",
-            "-window_title", "US22 Spike H.264 - Controller",
-            "-i", "pipe:0");
+            "-window_title", $"US22 Spike {o.Codec.ToUpperInvariant()} - Controller",
+            "-f", ContainerFormat(o.Codec), "-i", "pipe:0");
         return info;
     }
+
+    /// <summary>
+    /// H.264 đi trong MPEG-TS; MJPEG đi dạng luồng JPEG thô (<c>mjpeg</c>) vì MPEG-TS không hỗ trợ MJPEG chuẩn.
+    /// Host và Controller phải dùng cùng <c>--codec</c>.
+    /// </summary>
+    public static string ContainerFormat(string codec) => codec == "mjpeg" ? "mjpeg" : "mpegts";
 
     private static ProcessStartInfo NewInfo(string fileName, bool redirectStdin, bool redirectStdout) => new()
     {
