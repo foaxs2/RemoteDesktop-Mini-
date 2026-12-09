@@ -8,14 +8,29 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** `US12` nối dây App xong (Host gửi `SCREEN_INFO` + thực thi chuột bằng `SendInput`, Controller bắt chuột trên màn hình nhận được) — **chờ test tay 2 máy**; `US09` nối dây đã merge (PR #12), `US12` lõi (PR #11), `US09` lõi (PR #10), `US08` (PR #8); `US22` spike nằm trên nhánh local `spike/h264` (chưa push, chờ đo)
-* **Nhánh Git hiện tại:** `feature/US12-app-wiring` (tách từ `develop` @ `65d44c2`)
-* **Trạng thái Build / Test:** `dotnet build -c Release` 0 Error · `dotnet test -c Release` 132/132 passed
-* **Bước tiếp theo khi mở phiên mới:** Test tay `US09` + `US12` trên 2 máy (xem nhật ký bên dưới), đạt thì chuyển `Done` trên Google Sheets; đo spike `US22`; `US27` chờ `US21` (TV1).
+* **US đang làm / vừa xong:** `US22` đưa công cụ spike H.264 + `docs/SPIKE-H264.md` vào `develop` — **chờ đo trên 2 máy** để chốt Go/No-go; `US12` nối dây đã merge (PR #13), `US09` nối dây (PR #12), `US12` lõi (PR #11), `US09` lõi (PR #10), `US08` (PR #8) — `US09` + `US12` chờ test tay 2 máy
+* **Nhánh Git hiện tại:** `feature/US22-spike-h264` (tách từ `develop` @ `5e8beb4`)
+* **Trạng thái Build / Test:** Solution `dotnet build -c Release` 0 Error · `dotnet test -c Release` 132/132 passed · Spike `dotnet build spike/H264Spike -c Release` 0 Error
+* **Bước tiếp theo khi mở phiên mới:** (1) Test tay `US09` + `US12` trên 2 máy, đạt thì chuyển `Done` trên Google Sheets. (2) Cài FFmpeg trên 2 máy, đo spike theo `docs/SPIKE-H264.md` mục 3, điền mục 4, chốt Go/No-go mục 6 (spike còn ~7/8 giờ). (3) `US27` chờ `US21` (TV1); `US28` chờ `US22` + `US27`.
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US22 — Spike H.264 (FFmpeg)
+
+* **Ngày:** `2026-12-09` (chuẩn bị công cụ từ `2026-12-08`)
+* **US / Nhánh:** `US22` — làm trên `spike/h264`, đưa vào `develop` qua `feature/US22-spike-h264`
+* **Quyết định đưa spike vào `develop`:** `docs/SPEC.md` và file kế hoạch ghi spike "cô lập trong nhánh `spike/h264`". TV2 quyết định đưa công cụ + tài liệu vào `develop` để máy thứ hai chỉ cần `git pull` là đo được và kết quả nằm sẵn cho báo cáo `US32` / `US28`. An toàn vì công cụ **không nằm trong `RemoteDesktopMini.sln`** (không ảnh hưởng build/test/CI sản phẩm), không đụng `RemoteDesktop.Core` hay code sản phẩm.
+* **Đã hoàn thành:**
+  * `spike/H264Spike/H264Spike.csproj` + `Program.cs` (mới): công cụ console .NET 8 độc lập. Chế độ `host`: FFmpeg `gdigrab` → `libx264 -preset ultrafast -tune zerolatency -bf 0 -g <fps> -b:v 2M` (hoặc `--codec mjpeg` để so sánh với JPEG từng khung) → MPEG-TS → TCP cổng riêng `5003`. Chế độ `controller`: TCP → stdin `ffplay` với cờ độ trễ thấp. Mỗi giây in KB/s + %CPU của `ffmpeg`/`ffplay`, Ctrl+C in dòng TỔNG KẾT. Gọi FFmpeg bằng `ArgumentList`, `UseShellExecute = false`; kiểm tra tham số; báo lỗi tiếng Việt khi thiếu FFmpeg (mã thoát 3) hoặc không kết nối được (mã thoát 4).
+  * `docs/SPIKE-H264.md` (mới): thiết kế spike, chuẩn bị, cách đo 3 tình huống × 2 codec (FPS, độ trễ bằng ảnh chụp đồng hồ bấm giờ, %CPU, KB/s), bảng số liệu để trống, dung lượng tăng thêm, tiêu chí Go/No-go (≥ 20 FPS, ≤ 300 ms, CPU Host ≤ 30%, dung lượng + giấy phép GPL của libx264, không đổi `MessageType` đã khóa), gợi ý trả lời vấn đáp JPEG vs H.264.
+* **Kết quả kiểm thử tự động:** Solution `dotnet build` (0 Error) · `dotnet test` (`132/132 passed`) · Spike build 0 Error; đã chạy thử `--help`, tham số sai (`--codec vp9` → mã thoát 2) và Controller không kết nối được (→ thông báo lỗi mạng, mã thoát 4). Lỗi build gặp khi làm trên `spike/h264`: comment XML trong csproj chứa `--`, và thứ tự `catch` (`SocketException` kế thừa `Win32Exception`) — 2 lần sửa.
+* **Cần thành viên tự kiểm tra (Manual):**
+  1. `winget install Gyan.FFmpeg` trên 2 máy (kiểm tra `ffmpeg -version`, `ffplay -version`), mở tường lửa cổng 5003 trên Host.
+  2. Host: `dotnet run --project spike/H264Spike -c Release -- host --codec h264`; Controller: `dotnet run --project spike/H264Spike -c Release -- controller --host <IP Host>`; lặp lại với `--codec mjpeg`.
+  3. Đo 3 tình huống (đứng yên / gõ chữ / phát video) × 60 s, điền `docs/SPIKE-H264.md` mục 4, chốt Go/No-go mục 6.
+* **Ghi chú / Việc còn dở (nếu có):** Chưa lên hình thử vì máy hiện tại chưa cài FFmpeg. Kênh spike là luồng byte thô cổng 5003, không đổi giao thức Core; nếu Go, `US28` cần TV1 đồng ý cách đóng gói H.264 vào giao thức. Đã dùng ~1/8 giờ spike.
 
 ### US12 (phần 2) — Nối dây App: SCREEN_INFO + điều khiển chuột
 
