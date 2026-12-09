@@ -179,11 +179,19 @@ public class VideoStreamTests
         int decoded = 0;
         receiver.FrameReady += _ => Interlocked.Increment(ref decoded);
         await receiver.StartAsync("127.0.0.1", server.LocalEndpoint.Port, token);
-        await Task.Delay(800);
+
+        // Chờ theo điều kiện (tối đa 5 s) thay vì cố định 800 ms: trên máy CI, lần giải mã WPF đầu tiên
+        // của tiến trình test có thể mất gần 1 s nên chưa kịp có khung nào.
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (DateTime.UtcNow < deadline &&
+               !(Volatile.Read(ref decoded) > 0 && receiver.FramesReceived > Volatile.Read(ref decoded)))
+        {
+            await Task.Delay(50);
+        }
 
         Assert.True(receiver.IsRunning);
-        Assert.True(decoded > 0);
-        Assert.True(receiver.FramesReceived > decoded);
+        Assert.True(decoded > 0, "Không giải mã được khung JPEG hợp lệ nào trong 5 giây.");
+        Assert.True(receiver.FramesReceived > decoded, "Khung JPEG hỏng không được bỏ qua.");
     }
 
     [Fact]
