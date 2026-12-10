@@ -54,6 +54,8 @@ public sealed class HostServer : IAsyncDisposable
 
     public Func<IPEndPoint, ProtocolMessage, CancellationToken, Task>? MessageHandler { get; set; }
 
+    public Func<IPEndPoint, ProtocolMessage, CancellationToken, Task<ProtocolMessage?>>? MessageResponseHandler { get; set; }
+
     /// <summary>
     /// US12: tạo gói <c>SCREEN_INFO|rộng|cao</c> gửi ngay sau <c>AUTH_OK</c> (PROTOCOL.md §6.1).
     /// Để <c>null</c> thì không gửi (giữ hành vi cũ).
@@ -157,6 +159,21 @@ public sealed class HostServer : IAsyncDisposable
                         await messageIO
                             .WriteAsync(new ProtocolMessage(MessageType.Pong, message.Payload), cancellationToken)
                             .ConfigureAwait(false);
+                    }
+                    else if (MessageResponseHandler is not null)
+                    {
+                        ProtocolMessage? response = await MessageResponseHandler(
+                            remoteEndpoint,
+                            message,
+                            cancellationToken).ConfigureAwait(false);
+                        if (response is not null)
+                        {
+                            await messageIO.WriteAsync(response, cancellationToken).ConfigureAwait(false);
+                        }
+                        else if (MessageHandler is not null)
+                        {
+                            await MessageHandler(remoteEndpoint, message, cancellationToken).ConfigureAwait(false);
+                        }
                     }
                     else if (MessageHandler is not null)
                     {

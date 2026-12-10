@@ -4,8 +4,10 @@ using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using RemoteDesktop.Controller.Client;
 using RemoteDesktop.Controller.Rendering;
+using RemoteDesktop.Controller.SystemOps;
 using RemoteDesktop.Core.Protocol;
 using RemoteDesktop.Core.Transport;
+using RemoteDesktop.App.Views.Panels;
 
 namespace RemoteDesktop.App.Views;
 
@@ -21,6 +23,8 @@ public partial class ControllerWindow : Window
     private int _renderScheduled;
     private bool _closing;
     private RemoteMouseInput? _mouse;
+    private RemoteProcessClient? _processClient;
+    private ProcessManagerWindow? _processManagerWindow;
     private HostScreenInfo? _hostScreen;
     private int _wheelRemainder;
 
@@ -50,6 +54,7 @@ public partial class ControllerWindow : Window
     {
         CancellationToken token = _lifetime.Token;
         _client = new ControllerClient(_transportFactory);
+        _processClient = new RemoteProcessClient(_client);
         _client.StatusChanged += (_, e) => Dispatcher.InvokeAsync(() => ShowStatus(e.Status, e.ErrorMessage));
         _client.PingUpdated += ping => Dispatcher.InvokeAsync(() => PingText.Text = $"Ping: {ping} ms");
         _client.ConnectionError += message => Dispatcher.InvokeAsync(() => OnConnectionLost(message));
@@ -274,6 +279,14 @@ public partial class ControllerWindow : Window
     {
         _closing = true;
         _lifetime.Cancel();
+        _processManagerWindow?.Close();
+        _processManagerWindow = null;
+        if (_processClient is not null)
+        {
+            await _processClient.DisposeAsync();
+        }
+
+        _processClient = null;
         RemoteMouseInput? mouse = _mouse;
         _mouse = null;
         if (mouse is not null)
@@ -312,6 +325,30 @@ public partial class ControllerWindow : Window
             "Thông báo",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
+    }
+
+    private void OnProcessListClick(object sender, RoutedEventArgs e)
+    {
+        if (_client?.Status != ControllerConnectionStatus.Connected || _processClient is null)
+        {
+            MessageBox.Show(
+                this,
+                "Hãy kết nối và xác thực với Host trước khi xem danh sách tiến trình.",
+                "Chưa kết nối",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        if (_processManagerWindow is { IsVisible: true })
+        {
+            _processManagerWindow.Activate();
+            return;
+        }
+
+        _processManagerWindow = new ProcessManagerWindow(_processClient) { Owner = this };
+        _processManagerWindow.Closed += (_, _) => _processManagerWindow = null;
+        _processManagerWindow.Show();
     }
 
     private void OnDisconnectClick(object sender, RoutedEventArgs e)
