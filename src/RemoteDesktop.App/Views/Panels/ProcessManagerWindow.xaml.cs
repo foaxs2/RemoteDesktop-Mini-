@@ -43,6 +43,56 @@ public partial class ProcessManagerWindow : Window
         await RefreshAsync();
     }
 
+    private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        KillButton.IsEnabled = ProcessGrid.SelectedItem is RemoteProcess;
+    }
+
+    private async void OnKillClick(object sender, RoutedEventArgs e)
+    {
+        if (ProcessGrid.SelectedItem is not RemoteProcess process)
+        {
+            return;
+        }
+
+        MessageBoxResult confirmation = MessageBox.Show(
+            this,
+            $"Bạn có chắc muốn kết thúc tiến trình {process.Name} (PID {process.ProcessId}) trên máy Host?",
+            "Xác nhận kết thúc tiến trình",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.No);
+        if (confirmation != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        KillButton.IsEnabled = false;
+        RefreshButton.IsEnabled = false;
+        StatusText.Text = $"Đang kết thúc {process.Name} (PID {process.ProcessId})...";
+        try
+        {
+            await _processClient.KillProcessAsync(process.ProcessId);
+            StatusText.Text = $"{process.Name} (PID {process.ProcessId}) đã được kết thúc.";
+            await RefreshAsync();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException)
+        {
+            StatusText.Text = ex.Message;
+            MessageBox.Show(
+                this,
+                ex.Message,
+                "Không thể kết thúc tiến trình",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+        finally
+        {
+            RefreshButton.IsEnabled = true;
+            KillButton.IsEnabled = ProcessGrid.SelectedItem is RemoteProcess;
+        }
+    }
+
     private async Task RefreshAsync()
     {
         RefreshButton.IsEnabled = false;
