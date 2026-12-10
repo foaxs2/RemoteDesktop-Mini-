@@ -8,10 +8,10 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US10` — CommandExecutor chạy lệnh hệ điều hành an toàn
-* **Nhánh Git hiện tại:** `feature/US_10_ChucNangHeThong`
-* **Trạng thái Build / Test:** .NET SDK 11.0.100 (target .NET 8) · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (44/44 passed)
-* **Bước tiếp theo khi mở phiên mới:** Triển khai `US11` — liệt kê và hiển thị tiến trình từ kết quả `tasklist`.
+* **US đang làm / vừa xong:** Hoàn thành triển khai code tự động cho `US11` — xem danh sách tiến trình trên Host
+* **Nhánh Git hiện tại:** `feature/US_11_ProcessList`
+* **Trạng thái Build / Test:** .NET SDK 11.0.100 (target .NET 8) · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (143/143 passed; US11 11/11)
+* **Bước tiếp theo:** Thành viên kiểm thử thủ công trên hai máy, đối chiếu PID với Task Manager và kiểm tra lọc/sắp xếp trên panel.
 
 ---
 
@@ -86,4 +86,19 @@
 * **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US10`.
 * **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US10.
 * **Cần thành viên tự kiểm tra (Manual):** Sau khi các chức năng tiến trình/nguồn được tích hợp, kiểm tra thao tác liệt kê tiến trình; không thực thi lệnh shutdown thật trên máy kiểm thử.
-* **Ghi chú / Việc còn dở (nếu có):** Chưa tích hợp `CommandExecutor` vào `ProcessService`/`PowerService`; thuộc các US tiếp theo.
+* **Ghi chú / Việc còn dở (nếu có):** `CommandExecutor` đã được US11 dùng trong `ProcessService`; tích hợp vào `PowerService` thuộc US19.
+
+### US11 — Xem danh sách tiến trình trên Host
+
+* **Ngày:** `2026-12-10`
+* **US / Nhánh:** `US11` (`feature/US_11_ProcessList`)
+* **Đã hoàn thành:**
+  * Thêm `ProcessService` gọi `CommandExecutor` với `tasklist /fo csv /nh`; thêm response callback vào `HostServer` và nối service vào HostWindow.
+  * Thêm `ProcessListParser`, `RemoteProcess` và `RemoteProcessClient`; parser xử lý CSV quote/escape, dấu phẩy hàng nghìn, PID và memory K/MB/GB.
+  * Thêm `ProcessManagerWindow` có DataGrid tên/PID/MB, tìm kiếm tức thì, sắp xếp số memory và nút Làm mới; nối nút Tiến trình của ControllerWindow sau khi xác thực.
+  * Thêm 11 kiểm thử tự động: parser, phản hồi lỗi command, và request-response qua TCP loopback.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (143/143 passed; US11 11/11).
+* **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US11`.
+* **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US11.
+* **Cần thành viên tự kiểm tra (Manual):** Mở Notepad và Chrome trên Host; ở Controller đã kết nối bấm Tiến trình; xác nhận tiến trình và PID so với Task Manager > Details, lọc `note` và sắp xếp cột Bộ nhớ.
+* **Ghi chú / Việc còn dở:** Chưa chạy kiểm thử thủ công hai máy; kết quả thủ công để Not Run đến khi được người dùng xác nhận.

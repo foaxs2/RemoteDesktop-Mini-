@@ -11,6 +11,7 @@ using RemoteDesktop.Core.Transport;
 using RemoteDesktop.Host.Capture;
 using RemoteDesktop.Host.Input;
 using RemoteDesktop.Host.Server;
+using RemoteDesktop.Host.SystemOps;
 
 namespace RemoteDesktop.App.Views;
 
@@ -76,6 +77,7 @@ public partial class HostWindow : Window
     {
         var sessionHandler = new ControlSessionHandler(_currentPassword, AskPermissionAsync);
         var server = new HostServer(_transportFactory, sessionHandler);
+        var processService = new ProcessService();
         server.LogMessage += AppendLog;
         server.ConnectionError += ex => AppendLog($"Lỗi kết nối: {ex.Message}");
         server.SessionAuthenticated += OnSessionAuthenticated;
@@ -83,6 +85,7 @@ public partial class HostWindow : Window
 
         // US12 (TV2): báo độ phân giải vật lý ngay sau AUTH_OK và thực thi gói chuột bằng SendInput.
         server.ScreenInfoProvider = MouseCommandHandler.CreateScreenInfo;
+        server.MessageResponseHandler = processService.HandleAsync;
         server.MessageHandler = (_, message, _) =>
         {
             if (MouseCommandHandler.IsMouseMessage(message.Type))

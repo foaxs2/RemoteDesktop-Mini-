@@ -1,0 +1,88 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using RemoteDesktop.Controller.SystemOps;
+
+namespace RemoteDesktop.App.Views.Panels;
+
+public partial class ProcessManagerWindow : Window
+{
+    private readonly RemoteProcessClient _processClient;
+    private readonly ObservableCollection<RemoteProcess> _processes = new();
+    private readonly ICollectionView _processesView;
+
+    public ProcessManagerWindow(RemoteProcessClient processClient)
+    {
+        _processClient = processClient ?? throw new ArgumentNullException(nameof(processClient));
+        InitializeComponent();
+
+        _processesView = CollectionViewSource.GetDefaultView(_processes);
+        _processesView.Filter = FilterProcess;
+        DataContext = this;
+        Loaded += async (_, _) => await RefreshAsync();
+    }
+
+    public ICollectionView ProcessesView => _processesView;
+
+    private bool FilterProcess(object item)
+    {
+        return item is RemoteProcess process &&
+               process.Name.Contains(SearchTextBox?.Text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void OnSearchTextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        _processesView.Refresh();
+    }
+
+    private async void OnRefreshClick(object sender, RoutedEventArgs e)
+    {
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        RefreshButton.IsEnabled = false;
+        StatusText.Text = "Đang lấy danh sách tiến trình...";
+        try
+        {
+            IReadOnlyList<RemoteProcess> processes = await _processClient.GetProcessesAsync();
+            _processes.Clear();
+            foreach (RemoteProcess process in processes)
+            {
+                _processes.Add(process);
+            }
+
+            _processesView.Refresh();
+            StatusText.Text = $"Đã tải {processes.Count} tiến trình.";
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException or FormatException)
+        {
+            StatusText.Text = $"Không tải được danh sách tiến trình: {ex.Message}";
+        }
+        finally
+        {
+            RefreshButton.IsEnabled = true;
+        }
+    }
+
+    private void OnGridSorting(object sender, DataGridSortingEventArgs e)
+    {
+        if (e.Column.SortMemberPath != nameof(RemoteProcess.MemoryMegabytes))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        ListSortDirection direction = e.Column.SortDirection != ListSortDirection.Ascending
+            ? ListSortDirection.Ascending
+            : ListSortDirection.Descending;
+        e.Column.SortDirection = direction;
+        _processesView.SortDescriptions.Clear();
+        _processesView.SortDescriptions.Add(
+            new SortDescription(nameof(RemoteProcess.MemoryMegabytes), direction));
+    }
+}
