@@ -8,14 +8,30 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US02` (Tầng giao thức nhị phân lõi `RemoteDesktop.Core/Protocol` + bộ xUnit test)
-* **Nhánh Git hiện tại:** `feature/US02-protocol`
-* **Trạng thái Build / Test:** `dotnet build --configuration Release` (0 Warning, 0 Error) · `dotnet test --configuration Release` (`18/18 passed`)
-* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US02-protocol` → `develop` để khóa cứng public contract `RemoteDesktop.Core/Protocol` và mở khóa cho TV4 triển khai `US03`/`US04`; sau đó chờ `US04` + `US06` để TV1 triển khai `US05` (hộp thoại Cho phép/Từ chối timeout 30s trên Host).
+* **US đang làm / vừa xong:** Vừa hoàn thành `US05` (hộp thoại Cho phép/Từ chối có đếm ngược 30s trên Host) — chờ test tay 2 máy
+* **Nhánh Git hiện tại:** `feature/US05-permission-dialog` (tách từ `develop` @ `9027fbf`)
+* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln -c Release` (0 Warning, 0 Error) · `dotnet test -c Release` (`156/156 passed`)
+* **Bước tiếp theo khi mở phiên mới:** Test tay `US05` trên 2 máy, tạo PR vào `develop`; sau đó làm `US15` / `US14` / `US21`.
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US05 — Hộp thoại Cho phép / Từ chối (timeout 30s)
+
+* **Ngày:** `2026-12-11`
+* **US / Nhánh:** `US05` (`feature/US05-permission-dialog`)
+* **Đã hoàn thành:**
+  * `src/RemoteDesktop.Host/Server/PermissionRequest.cs` (mới): `TaskCompletionSource` + timeout 30s + hủy ngoài; kết quả `Allowed/Denied/TimedOut/Cancelled`, chỉ kết quả đầu tiên có hiệu lực; không phụ thuộc WPF nên test được.
+  * `src/RemoteDesktop.App/Views/PermissionPromptDialog.xaml(.cs)` (mới): hộp thoại 384px theo `DESIGN_TOKENS.md` (Topmost), đếm ngược `Tự động từ chối sau Ns` + thanh tiến độ, nút Cho phép (xanh) / Từ chối (đỏ, mặc định); Alt+F4 = Từ chối.
+  * `src/RemoteDesktop.App/Views/HostWindow.xaml.cs` (**file của TV3**, chỉ sửa `AskPermissionAsync`): thay `MessageBox` bằng hộp thoại mới; hết giờ / từ chối / Controller ngắt đều trả `false` → `ControlSessionHandler` gửi `REJECTED`; ghi log từng trường hợp. Không đụng `ControlSessionHandler`/`HostServer`.
+  * `src/RemoteDesktop.Tests/PermissionRequestTests.cs` (mới, 9 test).
+* **Kết quả kiểm thử tự động:** build 0 Warning/0 Error · test `156/156 passed`.
+* **Cần thành viên tự kiểm tra (Manual, 2 máy):**
+  1. Cho phép trước 30s → Controller vào phiên, thấy màn hình.
+  2. Từ chối → Controller báo bị từ chối; Nhật ký Host ghi "đã từ chối".
+  3. Không bấm gì 30s → hộp thoại tự đóng, Controller báo bị từ chối.
+* **Ghi chú / Việc còn dở:** Đang chờ test tay. Không giới hạn 1 phiên (`BUSY`) — thuộc `US15`.
 
 ### US02 — Tầng giao thức nhị phân lõi (`RemoteDesktop.Core/Protocol`)
 
