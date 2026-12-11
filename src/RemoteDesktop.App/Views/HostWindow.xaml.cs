@@ -150,25 +150,39 @@ public partial class HostWindow : Window
     }
 
     /// <summary>
-    /// Hộp thoại Cho phép / Từ chối tối giản để chạy được US09.
-    /// US05 (TV1) sẽ thay bằng hộp thoại thật có đếm ngược 30 giây.
+    /// US05: hộp thoại Cho phép / Từ chối có đếm ngược 30 giây. Từ chối, đóng hộp thoại,
+    /// hết giờ hoặc bị hủy (Controller ngắt / Host dừng) đều trả <c>false</c> → Host gửi <c>REJECTED</c>.
     /// </summary>
-    private Task<bool> AskPermissionAsync(IPEndPoint controller, CancellationToken cancellationToken)
+    private async Task<bool> AskPermissionAsync(IPEndPoint controller, CancellationToken cancellationToken)
     {
-        return Dispatcher.InvokeAsync(() =>
+        using var request = new PermissionRequest(PermissionRequest.DefaultTimeout, cancellationToken);
+
+        PermissionOutcome outcome = await await Dispatcher.InvokeAsync(async () =>
         {
-            AppendLog($"Controller {controller.Address} yêu cầu kết nối, đang chờ chủ máy cho phép...");
-            MessageBoxResult result = MessageBox.Show(
-                this,
-                $"Máy {controller.Address} muốn xem và điều khiển máy tính này.\n\nCho phép kết nối?",
-                "Yêu cầu kết nối",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question,
-                MessageBoxResult.No);
-            bool approved = result == MessageBoxResult.Yes;
-            AppendLog(approved ? "Chủ máy đã cho phép." : "Chủ máy đã từ chối.");
-            return approved;
-        }).Task;
+            AppendLog($"Controller {controller.Address} yêu cầu kết nối, đang chờ chủ máy cho phép (tối đa 30 giây)...");
+            var dialog = new PermissionPromptDialog(request, controller.Address.ToString());
+            if (IsLoaded)
+            {
+                dialog.Owner = this;
+            }
+
+            dialog.Show();
+            dialog.Activate();
+
+            PermissionOutcome result = await request.Outcome;
+            dialog.Close();
+            return result;
+        });
+
+        AppendLog(outcome switch
+        {
+            PermissionOutcome.Allowed => "Chủ máy đã cho phép.",
+            PermissionOutcome.Denied => "Chủ máy đã từ chối.",
+            PermissionOutcome.TimedOut => "Quá 30 giây không phản hồi, tự động từ chối.",
+            _ => "Yêu cầu kết nối đã bị hủy (Controller ngắt kết nối)."
+        });
+
+        return outcome == PermissionOutcome.Allowed;
     }
 
     private void OnSessionAuthenticated(IPEndPoint controller, string sessionToken)
