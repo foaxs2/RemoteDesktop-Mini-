@@ -76,9 +76,71 @@ public sealed class RemoteProcessClient : IAsyncDisposable
         }
     }
 
+    public async Task KillProcessAsync(int processId, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ArgumentOutOfRangeException.ThrowIfLessThan(processId, 1);
+        await _requestLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            if (_client.Status != ControllerConnectionStatus.Connected)
+            {
+                throw new InvalidOperationException("Controller chưa kết nối tới Host.");
+            }
+
+            var pending = new TaskCompletionSource<ProtocolMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _pendingResponse = pending;
+            bool requestSent = false;
+            try
+            {
+                await _client.SendAsync(
+                    ProtocolMessage.FromText(MessageType.Kill, processId.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    cancellationToken).ConfigureAwait(false);
+                requestSent = true;
+
+                ProtocolMessage response = await pending.Task.ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (response.Type != MessageType.KillResult)
+                {
+                    throw new IOException($"Host trả về loại phản hồi không mong đợi: {response.Type}.");
+                }
+
+                string[] parts = response.GetText().Split('|', 2);
+                if (parts.Length == 1 && parts[0] == "OK")
+                {
+                    return;
+                }
+
+                if (parts.Length == 2 && parts[0] == "ERR")
+                {
+                    throw new InvalidOperationException(parts[1]);
+                }
+
+                throw new IOException("Host trả về kết quả kết thúc tiến trình không hợp lệ.");
+            }
+            catch (OperationCanceledException) when (requestSent && cancellationToken.IsCancellationRequested)
+            {
+                await pending.Task.ConfigureAwait(false);
+                throw;
+            }
+            finally
+            {
+                if (ReferenceEquals(_pendingResponse, pending))
+                {
+                    _pendingResponse = null;
+                }
+            }
+        }
+        finally
+        {
+            _requestLock.Release();
+        }
+    }
+
     private void OnMessageReceived(ProtocolMessage message)
     {
-        if (message.Type is MessageType.ProcessListResult or MessageType.Error)
+        if (message.Type is MessageType.ProcessListResult or MessageType.KillResult or MessageType.Error)
         {
             Volatile.Read(ref _pendingResponse)?.TrySetResult(message);
         }

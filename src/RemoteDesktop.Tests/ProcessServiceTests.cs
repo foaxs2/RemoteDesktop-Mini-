@@ -74,6 +74,80 @@ public sealed class ProcessServiceTests
         Assert.Null(response);
     }
 
+    [Fact]
+    public async Task Kill_InvalidPidIsRejectedWithoutRunningACommand()
+    {
+        int commandCalls = 0;
+        var service = new ProcessService((_, _, _, _) =>
+        {
+            commandCalls++;
+            return Task.FromResult(new CommandExecutionResult(0, string.Empty, string.Empty));
+        });
+
+        ProtocolMessage? response = await service.HandleAsync(
+            new IPEndPoint(IPAddress.Loopback, 12345),
+            ProtocolMessage.FromText(MessageType.Kill, "12; shutdown"));
+
+        Assert.NotNull(response);
+        Assert.Equal(MessageType.KillResult, response.Type);
+        Assert.Equal("ERR|PID không hợp lệ.", response.GetText());
+        Assert.Equal(0, commandCalls);
+    }
+
+    [Fact]
+    public async Task Kill_MissingProcessReturnsNotFound()
+    {
+        var service = new ProcessService((exe, args, _, _) =>
+        {
+            Assert.Equal("taskkill", exe);
+            Assert.Equal(["/PID", "99999", "/F"], args);
+            return Task.FromResult(new CommandExecutionResult(128, string.Empty, "process not found"));
+        });
+
+        ProtocolMessage? response = await service.HandleAsync(
+            new IPEndPoint(IPAddress.Loopback, 12345),
+            ProtocolMessage.FromText(MessageType.Kill, "99999"));
+
+        Assert.NotNull(response);
+        Assert.Equal("ERR|Không tìm thấy tiến trình.", response.GetText());
+    }
+
+    [Fact]
+    public async Task Kill_AccessDeniedReturnsPermissionError()
+    {
+        var service = new ProcessService((_, _, _, _) =>
+            Task.FromResult(new CommandExecutionResult(5, string.Empty, "Access is denied.")));
+
+        ProtocolMessage? response = await service.HandleAsync(
+            new IPEndPoint(IPAddress.Loopback, 12345),
+            ProtocolMessage.FromText(MessageType.Kill, "4"));
+
+        Assert.NotNull(response);
+        Assert.Equal("ERR|Không đủ quyền kết thúc tiến trình.", response.GetText());
+    }
+
+    [Fact]
+    public async Task Kill_RoundTripsOverAuthenticatedConnection()
+    {
+        var service = new ProcessService((exe, args, _, _) =>
+        {
+            Assert.Equal("taskkill", exe);
+            Assert.Equal(["/PID", "1234", "/F"], args);
+            return Task.FromResult(new CommandExecutionResult(0, "SUCCESS: process terminated.", string.Empty));
+        });
+
+        await using var host = CreateHost();
+        host.MessageResponseHandler = service.HandleAsync;
+        await host.StartAsync();
+
+        await using var controller = new ControllerClient(new TcpTransportFactory());
+        await controller.ConnectAsync("127.0.0.1", host.LocalEndpoint.Port);
+        await controller.AuthenticateAsync(Password);
+
+        await using var remoteProcessClient = new RemoteProcessClient(controller);
+        await remoteProcessClient.KillProcessAsync(1234).WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
     private static HostServer CreateHost()
     {
         var sessionHandler = new ControlSessionHandler(Password, (_, _) => Task.FromResult(true));

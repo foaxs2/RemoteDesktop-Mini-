@@ -8,10 +8,10 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Hoàn thành triển khai code tự động cho `US11` — xem danh sách tiến trình trên Host
-* **Nhánh Git hiện tại:** `feature/US_11_ProcessList`
-* **Trạng thái Build / Test:** .NET SDK 11.0.100 (target .NET 8) · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (143/143 passed; US11 11/11)
-* **Bước tiếp theo:** Thành viên kiểm thử thủ công trên hai máy, đối chiếu PID với Task Manager và kiểm tra lọc/sắp xếp trên panel.
+* **US đang làm / vừa xong:** Hoàn thành triển khai tự động cho `US17` — kết thúc tiến trình trên Host
+* **Nhánh Git hiện tại:** `feature/US_17_Kill`
+* **Trạng thái Build / Test:** .NET SDK 11.0.100 (target .NET 8) · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (147/147 passed; US17 4 test)
+* **Bước tiếp theo:** Thành viên tự kiểm thử Notepad trên hai máy; kiểm tra lỗi quyền chỉ trên tiến trình hệ thống được bảo vệ an toàn.
 
 ---
 
@@ -102,3 +102,18 @@
 * **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US11.
 * **Cần thành viên tự kiểm tra (Manual):** Mở Notepad và Chrome trên Host; ở Controller đã kết nối bấm Tiến trình; xác nhận tiến trình và PID so với Task Manager > Details, lọc `note` và sắp xếp cột Bộ nhớ.
 * **Ghi chú / Việc còn dở:** Chưa chạy kiểm thử thủ công hai máy; kết quả thủ công để Not Run đến khi được người dùng xác nhận.
+
+### US17 — Kết thúc tiến trình trên Host
+
+* **Ngày:** `2026-12-10`
+* **US / Nhánh:** `US17` (`feature/US_17_Kill`)
+* **Đã hoàn thành:**
+  * Thêm xử lý KILL trong `ProcessService`: chỉ nhận PID khớp `^[0-9]+$`, parse số nguyên dương rồi gọi whitelist `taskkill` với các đối số riêng `/PID`, PID, `/F`.
+  * Trả `KILL_RESULT|OK` khi thành công; chuẩn hóa PID không tồn tại và lỗi quyền; PID không hợp lệ bị từ chối mà không gọi command executor.
+  * Thêm `RemoteProcessClient.KillProcessAsync`; nối nút “Kết thúc tiến trình” trong ProcessManagerWindow với chọn dòng, hộp thoại xác nhận, hiển thị lỗi và tự làm mới danh sách sau thành công.
+  * Thêm 4 test tự động gồm PID injection, PID không tồn tại, lỗi quyền và request/response TCP loopback. Command runner đều giả lập, không kết thúc process thật.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (147/147 passed; US17 4 test).
+* **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US17` (4 auto Passed; 2 manual Not Run).
+* **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US17.
+* **Cần thành viên tự kiểm tra (Manual):** Mở Notepad trên Host, kết thúc từ Controller và xác nhận nó biến mất sau refresh; kiểm tra báo lỗi quyền với csrss.exe chỉ khi môi trường bảo vệ và không gây rủi ro.
+* **Ghi chú / Việc còn dở:** Chưa chạy kiểm thử thủ công hai máy; không chạy taskkill thật lên tiến trình hệ thống trong kiểm thử tự động.

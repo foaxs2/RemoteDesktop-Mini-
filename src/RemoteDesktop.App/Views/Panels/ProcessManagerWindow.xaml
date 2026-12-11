@@ -18,11 +18,18 @@
     </Grid.RowDefinitions>
 
     <DockPanel Grid.Row="0" Margin="0,0,0,14">
-      <Button x:Name="RefreshButton"
-              Content="Làm mới"
-              DockPanel.Dock="Right"
-              Padding="14,7"
-              Click="OnRefreshClick" />
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button x:Name="KillButton"
+                Content="Kết thúc tiến trình"
+                Margin="0,0,8,0"
+                Padding="14,7"
+                IsEnabled="False"
+                Click="OnKillClick" />
+        <Button x:Name="RefreshButton"
+                Content="Làm mới"
+                Padding="14,7"
+                Click="OnRefreshClick" />
+      </StackPanel>
       <TextBlock Text="Tiến trình đang chạy trên máy Host"
                  FontSize="20"
                  FontWeight="SemiBold"
@@ -44,13 +51,16 @@
               AutoGenerateColumns="False"
               CanUserAddRows="False"
               IsReadOnly="True"
+              SelectionMode="Single"
+              SelectionUnit="FullRow"
               ItemsSource="{Binding ProcessesView}"
               HeadersVisibility="Column"
               GridLinesVisibility="Horizontal"
               Background="White"
               BorderBrush="#E2E8F0"
               RowHeaderWidth="0"
-              Sorting="OnGridSorting">
+              Sorting="OnGridSorting"
+              SelectionChanged="OnSelectionChanged">
       <DataGrid.Columns>
         <DataGridTextColumn Header="Tên tiến trình"
                             Binding="{Binding Name}"
