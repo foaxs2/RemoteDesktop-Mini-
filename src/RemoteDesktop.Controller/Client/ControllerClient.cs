@@ -36,11 +36,14 @@ public sealed class ControllerClient : IAsyncDisposable
 
     private readonly ITransportFactory _transportFactory;
     private readonly SemaphoreSlim _connectLock = new(1, 1);
+    private readonly SemaphoreSlim _requestLock = new(1, 1);
     private MessageIO? _messageIO;
     private CancellationTokenSource? _connectionLifetime;
     private Task? _receiveTask;
     private Task? _heartbeatTask;
     private TaskCompletionSource<string>? _authenticationCompletion;
+    private TaskCompletionSource<ProtocolMessage>? _pendingRequest;
+    private int _pendingResponseType = -1;
     private long _lastPongTimestamp;
     private int _status;
     private int _disposed;
@@ -198,6 +201,58 @@ public sealed class ControllerClient : IAsyncDisposable
         return _messageIO.WriteAsync(message, cancellationToken);
     }
 
+    public async Task<ProtocolMessage> RequestAsync(
+        ProtocolMessage request,
+        MessageType responseType,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (Status != ControllerConnectionStatus.Connected || _messageIO is null)
+        {
+            throw new InvalidOperationException("Controller chưa kết nối tới Host.");
+        }
+
+        await _requestLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            if (Status != ControllerConnectionStatus.Connected || _messageIO is null)
+            {
+                throw new InvalidOperationException("Controller chưa kết nối tới Host.");
+            }
+
+            var completion = new TaskCompletionSource<ProtocolMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Volatile.Write(ref _pendingResponseType, (int)responseType);
+            Volatile.Write(ref _pendingRequest, completion);
+            bool requestSent = false;
+            try
+            {
+                await _messageIO.WriteAsync(request, cancellationToken).ConfigureAwait(false);
+                requestSent = true;
+                ProtocolMessage response = await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                return response;
+            }
+            catch (OperationCanceledException) when (requestSent && cancellationToken.IsCancellationRequested)
+            {
+                HandleConnectionLost("Đã hủy yêu cầu đang chờ phản hồi từ Host.");
+                throw;
+            }
+            finally
+            {
+                if (ReferenceEquals(Volatile.Read(ref _pendingRequest), completion))
+                {
+                    Volatile.Write(ref _pendingRequest, null);
+                    Volatile.Write(ref _pendingResponseType, -1);
+                }
+            }
+        }
+        finally
+        {
+            _requestLock.Release();
+        }
+    }
+
     private static IPEndPoint ParseEndpoint(string address)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
@@ -277,6 +332,11 @@ public sealed class ControllerClient : IAsyncDisposable
                 else if (message.Type == MessageType.Pong)
                 {
                     ProcessPong(message);
+                }
+                else if ((int)message.Type == Volatile.Read(ref _pendingResponseType) ||
+                         message.Type == MessageType.Error)
+                {
+                    Volatile.Read(ref _pendingRequest)?.TrySetResult(message);
                 }
                 else
                 {
@@ -415,6 +475,7 @@ public sealed class ControllerClient : IAsyncDisposable
         }
 
         _connectionLifetime?.Cancel();
+        Volatile.Read(ref _pendingRequest)?.TrySetException(new IOException("Mất kết nối với Host."));
         _authenticationCompletion?.TrySetException(new IOException(message));
         SetStatus(ControllerConnectionStatus.Disconnected, message);
         ConnectionError?.Invoke(message);
@@ -434,6 +495,7 @@ public sealed class ControllerClient : IAsyncDisposable
         }
 
         _connectionLifetime?.Cancel();
+        Volatile.Read(ref _pendingRequest)?.TrySetException(new ObjectDisposedException(nameof(ControllerClient)));
         if (_heartbeatTask is not null)
         {
             await _heartbeatTask.ConfigureAwait(false);

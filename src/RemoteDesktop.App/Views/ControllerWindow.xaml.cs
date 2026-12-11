@@ -1,7 +1,13 @@
 using System.IO;
+using System.Diagnostics;
+using System.ComponentModel;
+using System.Security;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+using RemoteDesktop.App.Settings;
 using RemoteDesktop.Controller.Client;
 using RemoteDesktop.Controller.Rendering;
 using RemoteDesktop.Controller.SystemOps;
@@ -24,6 +30,7 @@ public partial class ControllerWindow : Window
     private bool _closing;
     private RemoteMouseInput? _mouse;
     private RemoteProcessClient? _processClient;
+    private RemoteScreenshotClient? _screenshotClient;
     private ProcessManagerWindow? _processManagerWindow;
     private HostScreenInfo? _hostScreen;
     private int _wheelRemainder;
@@ -55,6 +62,7 @@ public partial class ControllerWindow : Window
         CancellationToken token = _lifetime.Token;
         _client = new ControllerClient(_transportFactory);
         _processClient = new RemoteProcessClient(_client);
+        _screenshotClient = new RemoteScreenshotClient(_client);
         _client.StatusChanged += (_, e) => Dispatcher.InvokeAsync(() => ShowStatus(e.Status, e.ErrorMessage));
         _client.PingUpdated += ping => Dispatcher.InvokeAsync(() => PingText.Text = $"Ping: {ping} ms");
         _client.ConnectionError += message => Dispatcher.InvokeAsync(() => OnConnectionLost(message));
@@ -287,6 +295,7 @@ public partial class ControllerWindow : Window
         }
 
         _processClient = null;
+        _screenshotClient = null;
         RemoteMouseInput? mouse = _mouse;
         _mouse = null;
         if (mouse is not null)
@@ -325,6 +334,71 @@ public partial class ControllerWindow : Window
             "Thông báo",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
+    }
+
+    private async void OnScreenshotClick(object sender, RoutedEventArgs e)
+    {
+        if (_client?.Status != ControllerConnectionStatus.Connected || _screenshotClient is null)
+        {
+            MessageBox.Show(
+                this,
+                "Hãy kết nối và xác thực với Host trước khi chụp ảnh màn hình.",
+                "Chưa kết nối",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        try
+        {
+            string? lastDirectory = AppSettingsStore.LoadLastScreenshotDirectory();
+            string defaultDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+            if (string.IsNullOrWhiteSpace(defaultDirectory) || !Directory.Exists(defaultDirectory))
+            {
+                defaultDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            }
+
+            var dialog = new OpenFolderDialog
+            {
+                Title = "Chọn thư mục lưu ảnh chụp màn hình",
+                InitialDirectory = !string.IsNullOrWhiteSpace(lastDirectory) && Directory.Exists(lastDirectory)
+                    ? lastDirectory
+                    : defaultDirectory
+            };
+            if (dialog.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dialog.FolderName))
+            {
+                return;
+            }
+
+            AppSettingsStore.SaveLastScreenshotDirectory(dialog.FolderName);
+            SavedScreenshot screenshot = await _screenshotClient.CaptureAndSaveAsync(dialog.FolderName, _lifetime.Token);
+            MessageBoxResult openFolder = MessageBox.Show(
+                this,
+                $"Đã lưu ảnh {screenshot.Width}×{screenshot.Height} tại:\n{screenshot.Path}\n\nMở thư mục lưu?",
+                "Chụp ảnh màn hình thành công",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Information);
+            if (openFolder == MessageBoxResult.Yes)
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = Path.GetDirectoryName(screenshot.Path)!,
+                    UseShellExecute = true
+                });
+            }
+        }
+        catch (OperationCanceledException) when (_closing)
+        {
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or TimeoutException or JsonException or Win32Exception or SecurityException)
+        {
+            MessageBox.Show(
+                this,
+                $"Không thể chụp hoặc lưu ảnh màn hình: {ex.Message}",
+                "Lỗi chụp ảnh",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
     }
 
     private void OnProcessListClick(object sender, RoutedEventArgs e)
