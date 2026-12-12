@@ -7,12 +7,14 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using RemoteDesktop.App.Settings;
 using RemoteDesktop.Controller.Client;
 using RemoteDesktop.Controller.Rendering;
 using RemoteDesktop.Controller.SystemOps;
 using RemoteDesktop.Core.Protocol;
+using RemoteDesktop.Core.Security;
 using RemoteDesktop.Core.Transport;
 using RemoteDesktop.App.Views.Panels;
 
@@ -22,7 +24,8 @@ public partial class ControllerWindow : Window
 {
     private readonly string _hostIp;
     private readonly string _password;
-    private readonly ITransportFactory _transportFactory = new TcpTransportFactory();
+    private readonly KnownHostsStore _knownHosts = new();
+    private readonly ITransportFactory _transportFactory;
     private readonly CancellationTokenSource _lifetime = new();
     private ControllerClient? _client;
     private FrameReceiver? _frameReceiver;
@@ -42,9 +45,10 @@ public partial class ControllerWindow : Window
         InitializeComponent();
         _hostIp = hostIp;
         _password = password;
+        _transportFactory = CreateTlsTransportFactory();
 
         Title = $"RemoteDesktop Mini — Điều khiển {_hostIp}";
-        ConnectionStatusText.Text = $"TCP · {_hostIp}:5000 (Đang kết nối...)";
+        ConnectionStatusText.Text = $"TLS · {_hostIp}:5000 (Đang kết nối...)";
 
         // US09 (TV2): tự kết nối 5000 → xác thực → mở kênh hình 5001 khi cửa sổ hiện lên.
         Loaded += async (_, _) => await ConnectAndStreamAsync();
@@ -58,6 +62,39 @@ public partial class ControllerWindow : Window
         ScreenView.LostMouseCapture += (_, _) => _mouse?.ReleaseAll();
         Deactivated += (_, _) => _mouse?.ReleaseAll();
     }
+
+    /// <summary>US14: TLS + TOFU cho cả kênh 5000/5001/5002; hộp thoại luôn mở trên UI thread.</summary>
+    private TlsTransportFactory CreateTlsTransportFactory() => new(
+        knownHosts: _knownHosts,
+        trustPrompt: async (prompt, _) =>
+        {
+            DispatcherOperation<bool?> operation = Dispatcher.InvokeAsync(() =>
+            {
+                var dialog = TlsFingerprintDialog.ForFirstConnection(prompt.Host, prompt.Fingerprint);
+                if (IsLoaded)
+                {
+                    dialog.Owner = this;
+                }
+
+                return dialog.ShowDialog();
+            });
+            return await operation == true;
+        },
+        mismatchNotifier: async mismatch =>
+        {
+            DispatcherOperation operation = Dispatcher.InvokeAsync(() =>
+            {
+                var dialog = TlsFingerprintDialog.ForMismatch(
+                    mismatch.Host, mismatch.StoredFingerprint, mismatch.ReceivedFingerprint, _knownHosts);
+                if (IsLoaded)
+                {
+                    dialog.Owner = this;
+                }
+
+                dialog.ShowDialog();
+            });
+            await operation;
+        });
 
     private async Task ConnectAndStreamAsync()
     {
@@ -254,11 +291,11 @@ public partial class ControllerWindow : Window
 
         ConnectionStatusText.Text = status switch
         {
-            ControllerConnectionStatus.Connecting => $"TCP · {_hostIp}:5000 (Đang kết nối...)",
+            ControllerConnectionStatus.Connecting => $"TLS · {_hostIp}:5000 (Đang kết nối...)",
             ControllerConnectionStatus.AwaitingAuthentication or ControllerConnectionStatus.Authenticating =>
-                $"TCP · {_hostIp}:5000 (Đang xác thực...)",
-            ControllerConnectionStatus.WaitingForPermission => $"TCP · {_hostIp}:5000 (Chờ chủ máy cho phép...)",
-            ControllerConnectionStatus.Connected => $"TCP · {_hostIp}:5000 (Đã kết nối)",
+                $"TLS · {_hostIp}:5000 (Đang xác thực...)",
+            ControllerConnectionStatus.WaitingForPermission => $"TLS · {_hostIp}:5000 (Chờ chủ máy cho phép...)",
+            ControllerConnectionStatus.Connected => $"TLS · {_hostIp}:5000 (Đã kết nối)",
             _ => error ?? "Đã ngắt kết nối"
         };
     }

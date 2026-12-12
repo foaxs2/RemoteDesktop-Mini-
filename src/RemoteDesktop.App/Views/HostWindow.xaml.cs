@@ -3,6 +3,7 @@ using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -25,7 +26,10 @@ public partial class HostWindow : Window
     ];
 
     private readonly ObservableCollection<string> _logs = new();
-    private readonly ITransportFactory _transportFactory = new TcpTransportFactory();
+    private readonly ITransportFactory? _transportFactory;
+    private readonly X509Certificate2? _hostCertificate;
+    private readonly string? _startupError;
+    private readonly string _fingerprint = string.Empty;
     private readonly SemaphoreSlim _serverLock = new(1, 1);
     private string _currentPassword = string.Empty;
     private string _sharedFolder;
@@ -44,20 +48,43 @@ public partial class HostWindow : Window
             "RemoteDesktopMini",
             "Shared");
 
+        // US14: sinh/nạp chứng chỉ tự ký; lỗi thì không mở cổng (không bao giờ hạ xuống TCP thuần).
+        try
+        {
+            _hostCertificate = SelfSignedCertGenerator.LoadOrCreate();
+            _fingerprint = SelfSignedCertGenerator.GetSha256Fingerprint(_hostCertificate);
+            _transportFactory = new TlsTransportFactory(serverCertificate: _hostCertificate);
+        }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException)
+        {
+            _startupError = $"Không tạo/nạp được chứng chỉ TLS: {ex.Message}";
+        }
+
         InitializeHostSession();
         _mouseHandler.LogMessage += AppendLog;
         Loaded += async (_, _) => await StartServersAsync();
-        Closed += async (_, _) => await StopServersAsync();
+        Closed += async (_, _) =>
+        {
+            await StopServersAsync();
+            _hostCertificate?.Dispose();
+        };
     }
 
     // ---------- US09 (TV2): chạy kênh điều khiển 5000 + kênh hình 5001 ----------
 
     private async Task StartServersAsync()
     {
+        if (_transportFactory is null)
+        {
+            AppendLog(_startupError ?? "Chưa có chứng chỉ TLS nên không mở cổng.");
+            UpdateConnectionStatus(isConnected: false, statusText: "Lỗi chứng chỉ TLS");
+            return;
+        }
+
         await _serverLock.WaitAsync();
         try
         {
-            _videoServer = new VideoStreamServer(_transportFactory);
+            _videoServer = new VideoStreamServer(_transportFactory!);
             _videoServer.LogMessage += AppendLog;
             await _videoServer.StartAsync();
             await StartControlServerLockedAsync();
@@ -77,7 +104,7 @@ public partial class HostWindow : Window
     private async Task StartControlServerLockedAsync()
     {
         var sessionHandler = new ControlSessionHandler(_currentPassword, AskPermissionAsync);
-        var server = new HostServer(_transportFactory, sessionHandler);
+        var server = new HostServer(_transportFactory!, sessionHandler);
         var processService = new ProcessService();
         var screenshotService = new ScreenshotService();
         var powerService = new PowerService();
@@ -224,6 +251,17 @@ public partial class HostWindow : Window
         UpdateConnectionStatus(isConnected: false, statusText: "Đang chờ kết nối");
 
         AppendLog($"Khởi tạo chế độ Host trên IP {lanIp}:5000");
+        if (_fingerprint.Length > 0)
+        {
+            FingerprintText.Text = _fingerprint;
+            FingerprintText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E40AF"));
+            AppendLog("TLS 1.2/1.3 đã bật cho cổng 5000/5001. Hãy đọc vân tay SHA-256 cho người điều khiển đối chiếu.");
+        }
+        else
+        {
+            FingerprintText.Text = _startupError ?? "Chưa có chứng chỉ TLS";
+            FingerprintText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#B91C1C"));
+        }
         AppendLog("Đang chờ Controller kết nối...");
     }
 
@@ -333,6 +371,17 @@ public partial class HostWindow : Window
     {
         Clipboard.SetText(IpAddressText.Text);
         AppendLog($"Đã sao chép IP: {IpAddressText.Text}");
+    }
+
+    private void OnCopyFingerprintClick(object sender, RoutedEventArgs e)
+    {
+        if (_fingerprint.Length == 0)
+        {
+            return;
+        }
+
+        Clipboard.SetText(_fingerprint);
+        AppendLog("Đã sao chép vân tay SHA-256.");
     }
 
     private void OnCopyPasswordClick(object sender, RoutedEventArgs e)
