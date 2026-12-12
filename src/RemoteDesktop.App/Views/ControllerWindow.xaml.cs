@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Security;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
@@ -31,6 +32,7 @@ public partial class ControllerWindow : Window
     private RemoteMouseInput? _mouse;
     private RemoteProcessClient? _processClient;
     private RemoteScreenshotClient? _screenshotClient;
+    private RemotePowerClient? _powerClient;
     private ProcessManagerWindow? _processManagerWindow;
     private HostScreenInfo? _hostScreen;
     private int _wheelRemainder;
@@ -63,6 +65,7 @@ public partial class ControllerWindow : Window
         _client = new ControllerClient(_transportFactory);
         _processClient = new RemoteProcessClient(_client);
         _screenshotClient = new RemoteScreenshotClient(_client);
+        _powerClient = new RemotePowerClient(_client);
         _client.StatusChanged += (_, e) => Dispatcher.InvokeAsync(() => ShowStatus(e.Status, e.ErrorMessage));
         _client.PingUpdated += ping => Dispatcher.InvokeAsync(() => PingText.Text = $"Ping: {ping} ms");
         _client.ConnectionError += message => Dispatcher.InvokeAsync(() => OnConnectionLost(message));
@@ -296,6 +299,7 @@ public partial class ControllerWindow : Window
 
         _processClient = null;
         _screenshotClient = null;
+        _powerClient = null;
         RemoteMouseInput? mouse = _mouse;
         _mouse = null;
         if (mouse is not null)
@@ -334,6 +338,157 @@ public partial class ControllerWindow : Window
             "Thông báo",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
+    }
+
+    private void OnPowerMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (PowerMenuButton.ContextMenu is not { } menu)
+        {
+            return;
+        }
+
+        menu.PlacementTarget = PowerMenuButton;
+        menu.IsOpen = true;
+    }
+
+    private async void OnPowerActionClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string tag })
+        {
+            return;
+        }
+
+        string[] command = tag.Split('|');
+        if (command.Length != 2 ||
+            !int.TryParse(command[1], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out int delaySeconds))
+        {
+            return;
+        }
+
+        string action = command[0] switch
+        {
+            "SHUTDOWN" => "tắt máy",
+            "RESTART" => "khởi động lại",
+            _ => string.Empty
+        };
+        if (action.Length == 0)
+        {
+            return;
+        }
+
+        if (!EnsurePowerClientConnected())
+        {
+            return;
+        }
+
+        string schedule = $"lên lịch {action} Host sau {delaySeconds} giây";
+        if (MessageBox.Show(
+                this,
+                $"Bạn sắp {schedule}. Bạn có muốn tiếp tục?",
+                "Xác nhận lệnh nguồn",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        if (MessageBox.Show(
+                this,
+                $"Xác nhận lần cuối: {schedule}?",
+                "Xác nhận lần hai",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            if (command[0] == "SHUTDOWN")
+            {
+                await _powerClient!.ScheduleShutdownAsync(delaySeconds, _lifetime.Token);
+            }
+            else
+            {
+                await _powerClient!.ScheduleRestartAsync(delaySeconds, _lifetime.Token);
+            }
+
+            MessageBox.Show(
+                this,
+                $"Host đã xác nhận lệnh {action} sau {delaySeconds} giây.",
+                "Lệnh nguồn đã được lên lịch",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (OperationCanceledException) when (_closing)
+        {
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
+        {
+            ShowPowerError(ex.Message);
+        }
+    }
+
+    private async void OnPowerCancelClick(object sender, RoutedEventArgs e)
+    {
+        if (!EnsurePowerClientConnected() ||
+            MessageBox.Show(
+                this,
+                "Gửi yêu cầu hủy lệnh tắt máy/khởi động lại đang chờ trên Host?",
+                "Xác nhận hủy lệnh",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question,
+                MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            await _powerClient!.CancelAsync(_lifetime.Token);
+            MessageBox.Show(
+                this,
+                "Host đã xác nhận yêu cầu hủy lệnh.",
+                "Đã gửi yêu cầu hủy",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (OperationCanceledException) when (_closing)
+        {
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or TimeoutException)
+        {
+            ShowPowerError(ex.Message);
+        }
+    }
+
+    private bool EnsurePowerClientConnected()
+    {
+        if (_client?.Status == ControllerConnectionStatus.Connected && _powerClient is not null)
+        {
+            return true;
+        }
+
+        MessageBox.Show(
+            this,
+            "Hãy kết nối và xác thực với Host trước khi gửi lệnh nguồn.",
+            "Chưa kết nối",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
+        return false;
+    }
+
+    private void ShowPowerError(string message)
+    {
+        MessageBox.Show(
+            this,
+            $"Host không thể thực hiện lệnh nguồn: {message}",
+            "Lỗi lệnh nguồn",
+            MessageBoxButton.OK,
+            MessageBoxImage.Warning);
     }
 
     private async void OnScreenshotClick(object sender, RoutedEventArgs e)

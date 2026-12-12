@@ -85,7 +85,28 @@
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <Button Content="Tiến trình" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnProcessListClick" />
           <Button Content="Chụp ảnh" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnScreenshotClick" />
-          <Button Content="Nguồn" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFeaturePendingClick" />
+          <Button x:Name="PowerMenuButton"
+                  Content="Nguồn"
+                  Style="{StaticResource ToolbarButtonStyle}"
+                  Margin="0,0,4,0"
+                  Click="OnPowerMenuClick">
+            <Button.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="Tắt máy">
+                  <MenuItem Header="Sau 30 giây" Tag="SHUTDOWN|30" Click="OnPowerActionClick" />
+                  <MenuItem Header="Sau 60 giây" Tag="SHUTDOWN|60" Click="OnPowerActionClick" />
+                  <MenuItem Header="Sau 300 giây" Tag="SHUTDOWN|300" Click="OnPowerActionClick" />
+                </MenuItem>
+                <MenuItem Header="Khởi động lại">
+                  <MenuItem Header="Sau 30 giây" Tag="RESTART|30" Click="OnPowerActionClick" />
+                  <MenuItem Header="Sau 60 giây" Tag="RESTART|60" Click="OnPowerActionClick" />
+                  <MenuItem Header="Sau 300 giây" Tag="RESTART|300" Click="OnPowerActionClick" />
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="Hủy lệnh tắt/khởi động lại" Click="OnPowerCancelClick" />
+              </ContextMenu>
+            </Button.ContextMenu>
+          </Button>
           <Button Content="Truyền file" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFeaturePendingClick" />
           <Button Content="Chat" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFeaturePendingClick" />
 

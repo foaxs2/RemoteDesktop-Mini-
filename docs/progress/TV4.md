@@ -8,10 +8,10 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Hoàn thành triển khai tự động cho `US18` — chụp và lưu ảnh màn hình Host ở độ phân giải gốc
-* **Nhánh Git hiện tại:** `feature/US_18_ScreenShot`
-* **Trạng thái Build / Test:** .NET SDK 11.0.100 (target .NET 8) · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (151/151 passed; US18 4 test)
-* **Bước tiếp theo:** Thành viên kiểm thử thủ công trên hai máy, xác nhận ảnh PNG đúng độ phân giải Host và thư mục lưu được ghi nhớ.
+* **US đang làm / vừa xong:** Hoàn thành triển khai tự động cho `US19` — tắt/khởi động lại Host có hẹn giờ và hủy lệnh
+* **Nhánh Git hiện tại:** `feature/US_19_Power`
+* **Trạng thái Build / Test:** .NET SDK 11.0.100 (target .NET 8) · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (177/177 passed; US19 17/17)
+* **Bước tiếp theo:** Người dùng kiểm tra luồng khởi động lại sau 300 giây rồi hủy trên Host/Controller; chưa chạy lệnh nguồn thật.
 
 ---
 
@@ -133,3 +133,18 @@
 * **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US18.
 * **Cần thành viên tự kiểm tra (Manual):** Kết nối Host 1920×1080 với Controller, chụp và kiểm tra Properties > Details để xác nhận PNG 1920×1080; chụp 5 lần xác nhận có 5 tên tệp riêng, chọn lại thư mục để xác nhận lựa chọn trước được nhớ.
 * **Ghi chú / Việc còn dở:** Chưa chạy kiểm thử thủ công hai máy; tự động hóa kiểm thử chỉ dùng ảnh giả lập và không chụp desktop thật.
+
+### US19 — Tắt/khởi động lại Host từ xa và hủy lệnh
+
+* **Ngày:** `2026-12-12`
+* **US / Nhánh:** `US19` (`feature/US_19_Power`)
+* **Đã hoàn thành:**
+  * Thêm `PowerService`: chỉ nhận `SHUTDOWN|30/60/300`, `RESTART|30/60/300` và `CANCEL`; gọi `CommandExecutor` với từng argument riêng (`/s` hoặc `/r`, `/t`, số giây; hủy dùng `/a`), ghi nhật ký Host và trả `POWER_RESULT|OK/ERR`.
+  * Thêm `RemotePowerClient` để gửi yêu cầu qua `ControllerClient.RequestAsync`, kiểm tra phản hồi và giới hạn thời gian chờ được phép.
+  * Nối dịch vụ vào định tuyến Host; thay nút Nguồn trên Controller bằng menu tắt/khởi động lại theo 30/60/300 giây hoặc hủy. Lệnh tắt/khởi động lại cần xác nhận hai lần; hủy cần xác nhận trước khi gửi.
+  * Thêm xUnit cho các khoảng thời gian hợp lệ, tham số sai, lỗi command, log Host và round-trip khởi động lại 300 giây rồi hủy. Tất cả command đều giả lập; không có lệnh nguồn thật được chạy.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (177/177 passed; US19 17/17).
+* **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US19`.
+* **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US19.
+* **Cần thành viên tự kiểm tra (Manual):** Trên Host/Controller, chọn khởi động lại sau 300 giây, xác nhận hai lần, kiểm tra cảnh báo Windows rồi gửi Hủy lệnh và xác nhận cảnh báo biến mất; không kiểm tra tắt máy thật trong lượt này.
+* **Ghi chú / Việc còn dở:** Chưa xác minh thủ công trên hai máy; chưa chạy shutdown hoặc restart thật.
