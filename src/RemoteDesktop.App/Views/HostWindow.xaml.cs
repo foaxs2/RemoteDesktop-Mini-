@@ -80,8 +80,10 @@ public partial class HostWindow : Window
         var server = new HostServer(_transportFactory, sessionHandler);
         var processService = new ProcessService();
         var screenshotService = new ScreenshotService();
+        var powerService = new PowerService();
         server.LogMessage += AppendLog;
         server.ConnectionError += ex => AppendLog($"Lỗi kết nối: {ex.Message}");
+        powerService.LogMessage += AppendLog;
         server.SessionAuthenticated += OnSessionAuthenticated;
         server.SessionEnded += OnSessionEnded;
 
@@ -92,7 +94,10 @@ public partial class HostWindow : Window
             ProtocolMessage? response = await processService
                 .HandleAsync(controller, message, cancellationToken)
                 .ConfigureAwait(false);
-            return response ?? await screenshotService
+            response ??= await screenshotService
+                .HandleAsync(controller, message, cancellationToken)
+                .ConfigureAwait(false);
+            return response ?? await powerService
                 .HandleAsync(controller, message, cancellationToken)
                 .ConfigureAwait(false);
         };
