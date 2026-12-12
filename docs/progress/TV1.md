@@ -8,14 +8,35 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US05` (hộp thoại Cho phép/Từ chối có đếm ngược 30s trên Host) — chờ test tay 2 máy
-* **Nhánh Git hiện tại:** `feature/US05-permission-dialog` (tách từ `develop` @ `9027fbf`)
-* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln -c Release` (0 Warning, 0 Error) · `dotnet test -c Release` (`156/156 passed`)
-* **Bước tiếp theo khi mở phiên mới:** Test tay `US05` trên 2 máy, tạo PR vào `develop`; sau đó làm `US15` / `US14` / `US21`.
+* **US đang làm / vừa xong:** Vừa hoàn thành `US14` (TLS 1.2/1.3 + vân tay SHA-256 TOFU cho cả 3 kênh) — chờ test tay 2 máy + Wireshark
+* **Nhánh Git hiện tại:** `feature/US14-tls`
+* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln -c Release` (0 Warning, 0 Error) · `dotnet test -c Release` (188/188 passed; US14 11/11)
+* **Bước tiếp theo khi mở phiên mới:** Test tay `US14` trên 2 máy + chụp Wireshark, tạo PR vào `develop`; sau đó làm `US15` / `US21`. `US23`, `US25`, `US26`, `US31` (phụ thuộc US14) có thể bắt đầu sau khi PR này merge.
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US14 — Mã hóa TLS 1.2/1.3 & xác nhận vân tay SHA-256 (TOFU)
+
+* **Ngày:** `2026-12-12`
+* **US / Nhánh:** `US14` (`feature/US14-tls`)
+* **Đã hoàn thành:**
+  * `src/RemoteDesktop.Core/Security/SelfSignedCertGenerator.cs` (mới): chứng chỉ tự ký RSA-2048, hiệu lực 1 năm, EKU Server Authentication; `LoadOrCreate(path?)` nạp/sinh/ghi nguyên tử `%LocalAppData%\RemoteDesktopMini\host_cert.pfx` (PFX hỏng hoặc còn < 7 ngày thì sinh lại; nạp lại từ PFX để dùng được với `SslStream`); `GetSha256Fingerprint` → `3F:8A:...` (64 hex + 31 dấu `:`).
+  * `src/RemoteDesktop.Core/Security/KnownHostsStore.cs` (mới): `known_hosts.json` (`IP → vân tay + thời gian`), `Check` (`Unknown/Trusted/Mismatch`), `Trust`, `Remove`, an toàn luồng, ghi nguyên tử, đường dẫn tùy chỉnh.
+  * `src/RemoteDesktop.Core/Transport/TlsTransportFactory.cs` + `TlsTrustModels.cs` (mới): triển khai `ITransportFactory` (không đổi chữ ký public của Core). Host: `AuthenticateAsServerAsync` (`Tls12|Tls13`, timeout bắt tay 10s, lỗi quy về `IOException` để `HostServer`/`VideoStreamServer` xử lý như mất kết nối). Controller: `AuthenticateAsClientAsync` + TOFU — đã biết & khớp → chấp nhận (kênh 5001/5002 không hỏi lại); vân tay đổi → **từ chối ngay trong bắt tay**, gọi `mismatchNotifier`, ném `TlsTrustException(FingerprintMismatch)` chứa vân tay cũ/mới, không ghi đè; chưa biết → hỏi qua callback sau bắt tay nhưng trước mọi gói ứng dụng (`AUTH`); Hủy/không có callback → đóng kết nối (`UserRejected`). `TlsTrustException` kế thừa `InvalidOperationException` nên `ControllerWindow` hiện có hiển thị được thông báo.
+  * `src/RemoteDesktop.App/Views/TlsFingerprintDialog.xaml(.cs)` (mới): 2 chế độ — TOFU lần đầu (IP + vân tay, nút *Tin cậy & Kết nối* / *Hủy*) và cảnh báo đỏ MITM (vân tay đã lưu vs mới nhận, nút *Đóng (Khuyên dùng)* mặc định, nút phụ *Xóa vân tay cũ của IP này* có bước xác nhận). Theo `DESIGN_TOKENS.md`.
+  * `src/RemoteDesktop.App/Views/HostWindow.xaml(.cs)` (**file của TV3**, sửa gọn): nạp/sinh chứng chỉ, hoán `TcpTransportFactory` → `TlsTransportFactory` cho `HostServer` + `VideoStreamServer`, hiển thị vân tay SHA-256 + nút *Sao chép*; nếu không có chứng chỉ thì **không mở cổng** (không hạ xuống TCP thuần).
+  * `src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs` (**file của TV3**, sửa gọn): luồng khởi tạo `ControllerClient`/`FrameReceiver` dùng `TlsTransportFactory` + `KnownHostsStore`, mở `TlsFingerprintDialog` qua `Dispatcher.InvokeAsync`; nhãn trạng thái `TCP` → `TLS`. `ConnectWindow` không cần sửa (chỉ chuyển IP/mật khẩu sang `ControllerWindow`, nơi khởi tạo transport).
+  * `src/RemoteDesktop.Tests/TlsAndCertTests.cs` (mới, 11 test): sinh/nạp lại PFX (RSA-2048, ~1 năm, EKU), PFX hỏng, định dạng vân tay, chu trình `Unknown → Trust → Trusted → Mismatch → Remove → Unknown`, ghi đồng thời, TLS 1.2/1.3 thật qua loopback + `MessageIO`, kết nối thứ 2 không hỏi lại, từ chối TOFU (không lưu, server không nhận gói nào), không callback → từ chối, đổi chứng chỉ (MITM) bị chặn ở handshake trước `AUTH` và không bị ghi đè, server không có TLS → `HandshakeFailed`. Mọi `.pfx`/`known_hosts.json` nằm trong `Path.GetTempPath()` và được xóa ở `Dispose()`.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (188/188 passed; US14 11/11).
+* **Cần thành viên tự kiểm tra (Manual, 2 máy):**
+  1. Mở Host: thấy vân tay SHA-256 trong thẻ *Vân tay chứng chỉ TLS*. Controller kết nối lần đầu → hộp thoại TOFU; đối chiếu vân tay với Host rồi *Tin cậy & Kết nối* → vào phiên và thấy màn hình (kênh 5001 không hỏi lại).
+  2. Ngắt rồi kết nối lại → không hỏi lại. Xóa `%LocalAppData%\RemoteDesktopMini\host_cert.pfx` trên Host rồi mở lại Host → Controller phải hiện **cảnh báo đỏ MITM** và không gửi mật khẩu; thử nút *Xóa vân tay cũ* rồi kết nối lại.
+  3. Wireshark (lọc `tcp.port in {5000 5001 5002}`): thấy `Client Hello/Server Hello` TLS 1.2/1.3, payload là `Application Data` mã hóa (không đọc được `AUTH`/JPEG).
+* **Ghi chú / Việc còn dở:** `host_cert.pfx` lưu không mật khẩu trong thư mục profile người dùng (bảo vệ bằng quyền hệ điều hành). Kênh 5002 (US23, TV4) chỉ cần dùng `TlsTransportFactory` đã có. Các `TcpTransportFactory` còn lại chỉ nằm trong test cũ. Chưa thực hiện kiểm thử thủ công hai máy và Wireshark.
+
+---
 
 ### US05 — Hộp thoại Cho phép / Từ chối (timeout 30s)
 

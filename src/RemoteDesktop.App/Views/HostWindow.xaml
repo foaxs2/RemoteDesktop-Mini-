@@ -167,7 +167,7 @@
                       Background="#F1F5F9"
                       CornerRadius="6"
                       Padding="8,4">
-                <TextBlock Text="Cổng 5000 · LAN"
+                <TextBlock Text="Cổng 5000 · LAN · TLS"
                            Foreground="#475569"
                            FontSize="12"
                            FontWeight="Medium" />
@@ -279,12 +279,26 @@
                     BorderThickness="1"
                     CornerRadius="8"
                     Padding="12,10">
-              <TextBlock x:Name="FingerprintText"
-                         Text="Chưa kích hoạt TLS (sẽ bật ở Sprint 2 - US14)"
-                         Foreground="#475569"
-                         FontFamily="Cascadia Mono, Consolas"
-                         FontSize="12"
-                         TextWrapping="Wrap" />
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="FingerprintText"
+                           Grid.Column="0"
+                           Text="Đang tạo chứng chỉ TLS..."
+                           Foreground="#475569"
+                           FontFamily="Cascadia Mono, Consolas"
+                           FontSize="12"
+                           VerticalAlignment="Center"
+                           Margin="0,0,12,0"
+                           TextWrapping="Wrap" />
+                <Button Grid.Column="1"
+                        Content="Sao chép"
+                        VerticalAlignment="Top"
+                        Style="{StaticResource SmallSecondaryButtonStyle}"
+                        Click="OnCopyFingerprintClick" />
+              </Grid>
             </Border>
           </StackPanel>
         </ScrollViewer>
