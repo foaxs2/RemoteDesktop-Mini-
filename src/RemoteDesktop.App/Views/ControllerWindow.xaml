@@ -84,7 +84,7 @@
       <Grid>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <Button Content="Tiến trình" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnProcessListClick" />
-          <Button Content="Chụp ảnh" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFeaturePendingClick" />
+          <Button Content="Chụp ảnh" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnScreenshotClick" />
           <Button Content="Nguồn" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFeaturePendingClick" />
           <Button Content="Truyền file" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFeaturePendingClick" />
           <Button Content="Chat" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFeaturePendingClick" />

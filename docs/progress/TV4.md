@@ -8,10 +8,10 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Hoàn thành triển khai tự động cho `US17` — kết thúc tiến trình trên Host
-* **Nhánh Git hiện tại:** `feature/US_17_Kill`
-* **Trạng thái Build / Test:** .NET SDK 11.0.100 (target .NET 8) · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (147/147 passed; US17 4 test)
-* **Bước tiếp theo:** Thành viên tự kiểm thử Notepad trên hai máy; kiểm tra lỗi quyền chỉ trên tiến trình hệ thống được bảo vệ an toàn.
+* **US đang làm / vừa xong:** Hoàn thành triển khai tự động cho `US18` — chụp và lưu ảnh màn hình Host ở độ phân giải gốc
+* **Nhánh Git hiện tại:** `feature/US_18_ScreenShot`
+* **Trạng thái Build / Test:** .NET SDK 11.0.100 (target .NET 8) · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (151/151 passed; US18 4 test)
+* **Bước tiếp theo:** Thành viên kiểm thử thủ công trên hai máy, xác nhận ảnh PNG đúng độ phân giải Host và thư mục lưu được ghi nhớ.
 
 ---
 
@@ -117,3 +117,19 @@
 * **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US17.
 * **Cần thành viên tự kiểm tra (Manual):** Mở Notepad trên Host, kết thúc từ Controller và xác nhận nó biến mất sau refresh; kiểm tra báo lỗi quyền với csrss.exe chỉ khi môi trường bảo vệ và không gây rủi ro.
 * **Ghi chú / Việc còn dở:** Chưa chạy kiểm thử thủ công hai máy; không chạy taskkill thật lên tiến trình hệ thống trong kiểm thử tự động.
+
+### US18 — Chụp ảnh màn hình Host chất lượng gốc
+
+* **Ngày:** `2026-12-11`
+* **US / Nhánh:** `US18` (`feature/US_18_ScreenShot`)
+* **Đã hoàn thành:**
+  * Thêm `ScreenshotService` trên Host: chụp màn hình chính bằng kích thước pixel vật lý, mã hóa PNG không scale và trả `SCREENSHOT_RESULT` theo giao thức (width/height big-endian + bytes PNG); lỗi capture trả `ERROR|44|...`.
+  * Nối dịch vụ vào `HostWindow` sau `ProcessService`; Controller dùng request/response dispatcher tuần tự dùng chung với thao tác tiến trình để phản hồi không bị ghép nhầm.
+  * Thêm `RemoteScreenshotClient`: xác thực signature/metadata PNG, lưu tên `screenshot_yyyyMMdd_HHmmss.png`, tránh ghi đè khi chụp nhiều lần cùng giây và dọn tệp dở nếu ghi thất bại.
+  * Nối nút “Chụp ảnh” với chọn thư mục, lưu lựa chọn trong `%LocalAppData%\RemoteDesktopMini\settings.json`, báo kích thước/đường dẫn và cho phép mở thư mục.
+  * Thêm 4 xUnit test dùng PNG tổng hợp 1920×1080; kiểm tra framing, lỗi capture, dữ liệu sai kích thước và round-trip lưu 5 ảnh khác tên có thể mở được.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (151/151 passed; US18 4/4).
+* **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US18`.
+* **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US18.
+* **Cần thành viên tự kiểm tra (Manual):** Kết nối Host 1920×1080 với Controller, chụp và kiểm tra Properties > Details để xác nhận PNG 1920×1080; chụp 5 lần xác nhận có 5 tên tệp riêng, chọn lại thư mục để xác nhận lựa chọn trước được nhớ.
+* **Ghi chú / Việc còn dở:** Chưa chạy kiểm thử thủ công hai máy; tự động hóa kiểm thử chỉ dùng ảnh giả lập và không chụp desktop thật.

@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
 using RemoteDesktop.Core.Security;
+using RemoteDesktop.Core.Protocol;
 using RemoteDesktop.Core.Transport;
 using RemoteDesktop.Host.Capture;
 using RemoteDesktop.Host.Input;
@@ -78,6 +79,7 @@ public partial class HostWindow : Window
         var sessionHandler = new ControlSessionHandler(_currentPassword, AskPermissionAsync);
         var server = new HostServer(_transportFactory, sessionHandler);
         var processService = new ProcessService();
+        var screenshotService = new ScreenshotService();
         server.LogMessage += AppendLog;
         server.ConnectionError += ex => AppendLog($"Lỗi kết nối: {ex.Message}");
         server.SessionAuthenticated += OnSessionAuthenticated;
@@ -85,7 +87,15 @@ public partial class HostWindow : Window
 
         // US12 (TV2): báo độ phân giải vật lý ngay sau AUTH_OK và thực thi gói chuột bằng SendInput.
         server.ScreenInfoProvider = MouseCommandHandler.CreateScreenInfo;
-        server.MessageResponseHandler = processService.HandleAsync;
+        server.MessageResponseHandler = async (controller, message, cancellationToken) =>
+        {
+            ProtocolMessage? response = await processService
+                .HandleAsync(controller, message, cancellationToken)
+                .ConfigureAwait(false);
+            return response ?? await screenshotService
+                .HandleAsync(controller, message, cancellationToken)
+                .ConfigureAwait(false);
+        };
         server.MessageHandler = (_, message, _) =>
         {
             if (MouseCommandHandler.IsMouseMessage(message.Type))
