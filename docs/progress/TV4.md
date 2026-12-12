@@ -51,7 +51,7 @@
 * **Cần thành viên tự kiểm tra (Manual):**
   * Sau khi UI Host/Controller được tích hợp, chạy Host tại `192.168.1.10`, kết nối Controller tới `192.168.1.10:5000`; xác nhận log Host và ping trên Controller.
   * Thử IP không truy cập được `192.168.1.250`; xác nhận thông báo tiếng Việt xuất hiện trong tối đa 5 giây và UI không bị treo.
-* **Ghi chú / Việc còn dở (nếu có):** Tích hợp giao diện nhập IP và hiển thị trạng thái thuộc US07; kiểm thử LAN 2 máy cần thực hiện sau bước tích hợp đó.
+* **Ghi chú / Việc còn dở (nếu có):** Kiểm thử thủ công trên hai máy chưa thực hiện.
 
 ### US04 — Xác thực bằng mật khẩu phiên
 
@@ -67,9 +67,9 @@
 * **Kết quả kiểm thử tự động:** .NET SDK 8.0.428 · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (39/39 passed).
 * **Tài liệu giải thích code:** [`GiaiThichCode_US03_US04_Corrected.docx`](../../BaoCao/GiaiThichCode_US03_US04_Corrected.docx) — giải thích kiến trúc, luồng TCP/xác thực, trách nhiệm lớp và các test US03/US04.
 * **Cần thành viên tự kiểm tra (Manual):**
-  * Khi HostWindow/ConnectWindow và hộp thoại US05 được tích hợp, khởi động Host, nhập password trên Controller; xác nhận Host nhận yêu cầu duyệt và Controller hiển thị trạng thái đang chờ.
+  * Khởi động Host, nhập password trên Controller; xác nhận Host nhận yêu cầu duyệt và Controller hiển thị trạng thái đang chờ.
   * Duyệt để xác nhận AUTH_OK/token và ping; thử `123456`, từ chối trên Host, và gửi thao tác trước AUTH_OK để xác nhận đều không cho điều khiển.
-* **Ghi chú / Việc còn dở (nếu có):** UI sinh/hiển thị password khi khởi động thuộc US06; hộp thoại cho phép/từ chối 30 giây thuộc US05. Chưa giả lập kiểm thử LAN hai máy.
+* **Ghi chú / Việc còn dở (nếu có):** Kiểm thử thủ công trên hai máy chưa thực hiện.
 
 ### US10 — CommandExecutor chạy lệnh hệ điều hành an toàn
 
@@ -85,8 +85,8 @@
 * **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (44/44 passed; riêng `CommandExecutorTests` 5/5).
 * **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US10`.
 * **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US10.
-* **Cần thành viên tự kiểm tra (Manual):** Sau khi các chức năng tiến trình/nguồn được tích hợp, kiểm tra thao tác liệt kê tiến trình; không thực thi lệnh shutdown thật trên máy kiểm thử.
-* **Ghi chú / Việc còn dở (nếu có):** `CommandExecutor` đã được US11 dùng trong `ProcessService`; tích hợp vào `PowerService` thuộc US19.
+* **Cần thành viên tự kiểm tra (Manual):** Không thực thi lệnh shutdown thật khi kiểm thử US10.
+* **Ghi chú / Việc còn dở (nếu có):** `PowerService`/`RemotePowerClient` thuộc US19 chưa có trong project; đây là chức năng riêng của US19, không phải phần thiếu của US10.
 
 ### US11 — Xem danh sách tiến trình trên Host
 
