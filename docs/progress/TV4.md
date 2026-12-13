@@ -8,10 +8,10 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Hoàn thành triển khai tự động cho `US19` — tắt/khởi động lại Host có hẹn giờ và hủy lệnh
-* **Nhánh Git hiện tại:** `feature/US_19_Power`
-* **Trạng thái Build / Test:** .NET SDK 11.0.100 (target .NET 8) · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (177/177 passed; US19 17/17)
-* **Bước tiếp theo:** Người dùng kiểm tra luồng khởi động lại sau 300 giây rồi hủy trên Host/Controller; chưa chạy lệnh nguồn thật.
+* **US đang làm / vừa xong:** Hoàn thành triển khai tự động cho `US23` — truyền tệp từ Controller sang Host sau khi được chủ máy cho phép
+* **Nhánh Git hiện tại:** `feature/US_23_FileUpload`
+* **Trạng thái Build / Test:** .NET SDK 11.0.100 (target .NET 8) · `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (197/197 passed; US23 9/9)
+* **Bước tiếp theo:** Kiểm tra thủ công Controller/Host trên hai máy: duyệt nhận, từ chối, xác minh SHA-256 và thao tác chuột trong lúc truyền; chưa thực hiện kiểm thử hai máy.
 
 ---
 
@@ -133,6 +133,21 @@
 * **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US18.
 * **Cần thành viên tự kiểm tra (Manual):** Kết nối Host 1920×1080 với Controller, chụp và kiểm tra Properties > Details để xác nhận PNG 1920×1080; chụp 5 lần xác nhận có 5 tên tệp riêng, chọn lại thư mục để xác nhận lựa chọn trước được nhớ.
 * **Ghi chú / Việc còn dở:** Chưa chạy kiểm thử thủ công hai máy; tự động hóa kiểm thử chỉ dùng ảnh giả lập và không chụp desktop thật.
+
+### US23 — Gửi tệp từ Controller sang Host sau khi được duyệt
+
+* **Ngày:** `2026-12-13`
+* **US / Nhánh:** `US23` (`feature/US_23_FileUpload`)
+* **Đã hoàn thành:**
+  * Thêm `FileChannelServer` trên Host tại cổng 5002, dùng cùng TLS transport và token phiên `CHANNEL_AUTH`; kênh chạy bất đồng bộ, độc lập với điều khiển/luồng hình và bị hủy khi phiên kết thúc.
+  * Thêm `FileTransferClient` và cửa sổ gửi tệp trên Controller; chọn tệp, hiển thị tiến độ, hủy được luồng đang gửi và kiểm tra phản hồi `FILE_VERIFIED`.
+  * Host hỏi người dùng trước khi nhận; giới hạn 500 MB, nhận khối tối đa 8 KB, lọc tên và traversal, từ chối thư mục nhận có symlink/junction, lưu `.part` không ghi đè, đổi tên khi trùng và chỉ công bố tệp sau khi xác minh SHA-256.
+  * Thêm 9 xUnit kiểm tra lọc tên, va chạm tên, TLS loopback với tệp 20 MB, đường dẫn traversal, token sai, checksum sai và dọn tệp dở, từ chối quyền, giới hạn 500 MB ở Host/Controller.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (197/197 passed; US23 9/9).
+* **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US23`.
+* **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US23.
+* **Cần thành viên tự kiểm tra (Manual):** Trên hai máy, gửi `baocao.pdf` 20 MB, duyệt trên Host, xác nhận tiến độ 100%, file trong `Documents\RemoteDesktopMini\Received` và SHA-256 bằng `certutil -hashfile`; thử từ chối và tên `../../evil.txt`; xác nhận điều khiển chuột vẫn mượt.
+* **Ghi chú / Việc còn dở:** Chưa chạy kiểm thử thủ công hai máy; tất cả xác minh tự động dùng TLS loopback, không mở UI hoặc truyền qua LAN.
 
 ### US19 — Tắt/khởi động lại Host từ xa và hủy lệnh
 

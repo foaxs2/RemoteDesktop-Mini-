@@ -11,9 +11,11 @@ using RemoteDesktop.Core.Security;
 using RemoteDesktop.Core.Protocol;
 using RemoteDesktop.Core.Transport;
 using RemoteDesktop.Host.Capture;
+using RemoteDesktop.Host.Files;
 using RemoteDesktop.Host.Input;
 using RemoteDesktop.Host.Server;
 using RemoteDesktop.Host.SystemOps;
+using RemoteDesktop.App.Views.Panels;
 
 namespace RemoteDesktop.App.Views;
 
@@ -36,6 +38,7 @@ public partial class HostWindow : Window
     private bool _isConnected;
     private HostServer? _hostServer;
     private VideoStreamServer? _videoServer;
+    private FileChannelServer? _fileServer;
     private readonly MouseCommandHandler _mouseHandler = new(new Win32InputSimulator());
 
     public HostWindow()
@@ -84,15 +87,36 @@ public partial class HostWindow : Window
         await _serverLock.WaitAsync();
         try
         {
+            _fileServer = new FileChannelServer(_transportFactory!, AskFileTransferPermissionAsync);
+            _fileServer.LogMessage += AppendLog;
+            await _fileServer.StartAsync();
             _videoServer = new VideoStreamServer(_transportFactory!);
             _videoServer.LogMessage += AppendLog;
             await _videoServer.StartAsync();
             await StartControlServerLockedAsync();
-            AppendLog("Đã mở cổng 5000 (điều khiển) và 5001 (hình ảnh).");
+            AppendLog("Đã mở cổng 5000 (điều khiển), 5001 (hình ảnh) và 5002 (truyền tệp).");
         }
         catch (System.Net.Sockets.SocketException ex)
         {
-            AppendLog($"Không mở được cổng 5000/5001: {ex.Message}. Có thể một Host khác đang chạy.");
+            AppendLog($"Không mở được cổng 5000/5001/5002: {ex.Message}. Có thể một Host khác đang chạy.");
+            if (_hostServer is not null)
+            {
+                await _hostServer.DisposeAsync();
+                _hostServer = null;
+            }
+
+            if (_videoServer is not null)
+            {
+                await _videoServer.DisposeAsync();
+                _videoServer = null;
+            }
+
+            if (_fileServer is not null)
+            {
+                await _fileServer.DisposeAsync();
+                _fileServer = null;
+            }
+
             UpdateConnectionStatus(isConnected: false, statusText: "Lỗi mở cổng");
         }
         finally
@@ -184,6 +208,12 @@ public partial class HostWindow : Window
                 await _videoServer.DisposeAsync();
                 _videoServer = null;
             }
+
+            if (_fileServer is not null)
+            {
+                await _fileServer.DisposeAsync();
+                _fileServer = null;
+            }
         }
         finally
         {
@@ -227,9 +257,46 @@ public partial class HostWindow : Window
         return outcome == PermissionOutcome.Allowed;
     }
 
+    private async Task<bool> AskFileTransferPermissionAsync(
+        IPEndPoint controller,
+        FileTransferOffer offer,
+        CancellationToken cancellationToken)
+    {
+        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        FileOfferPromptDialog? dialog = null;
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                decision.TrySetResult(false);
+                return;
+            }
+
+            AppendLog($"Controller {controller.Address} yêu cầu gửi {offer.FileName} ({offer.Length} byte).");
+            dialog = new FileOfferPromptDialog(controller, offer) { Owner = this };
+            dialog.DecisionMade += allowed => decision.TrySetResult(allowed);
+            dialog.Closed += (_, _) => decision.TrySetResult(false);
+            dialog.Show();
+        });
+
+        using CancellationTokenRegistration registration = cancellationToken.Register(() =>
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (dialog?.IsVisible == true)
+                {
+                    dialog.Close();
+                }
+
+                decision.TrySetResult(false);
+            })));
+
+        return await decision.Task.ConfigureAwait(false);
+    }
+
     private void OnSessionAuthenticated(IPEndPoint controller, string sessionToken)
     {
         _videoServer?.SetSessionToken(sessionToken);
+        _fileServer?.SetSessionToken(sessionToken);
         Dispatcher.InvokeAsync(() =>
             UpdateConnectionStatus(isConnected: true, statusText: $"Đang được điều khiển bởi {controller.Address}"));
     }
@@ -237,6 +304,7 @@ public partial class HostWindow : Window
     private void OnSessionEnded(IPEndPoint controller)
     {
         _videoServer?.SetSessionToken(null);
+        _fileServer?.SetSessionToken(null);
         AppendLog($"Phiên với {controller.Address} đã kết thúc.");
         Dispatcher.InvokeAsync(() => UpdateConnectionStatus(isConnected: false, statusText: "Đang chờ kết nối"));
     }

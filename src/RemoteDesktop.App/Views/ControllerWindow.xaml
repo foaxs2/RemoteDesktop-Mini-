@@ -107,7 +107,7 @@
               </ContextMenu>
             </Button.ContextMenu>
           </Button>
-          <Button Content="Truyền file" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFeaturePendingClick" />
+          <Button Content="Truyền file" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFileTransferClick" />
           <Button Content="Chat" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFeaturePendingClick" />
 
           <Rectangle Width="1" Height="20" Fill="#E2E8F0" Margin="6,0" />
