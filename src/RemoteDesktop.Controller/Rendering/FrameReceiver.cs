@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
 using System.Windows.Media.Imaging;
@@ -16,20 +15,42 @@ public sealed class FrameReceiver : IAsyncDisposable
 {
     public const int DefaultPort = 5001;
     public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan DefaultMetricsInterval = TimeSpan.FromMilliseconds(500);
 
     private readonly ITransportFactory _transportFactory;
     private readonly Func<byte[], BitmapSource> _decoder;
+    private readonly TimeProvider _timeProvider;
+    private readonly TimeSpan _metricsInterval;
+    private readonly StreamMetricsTracker _metricsTracker;
     private CancellationTokenSource? _lifetime;
     private MessageIO? _messageIO;
     private Task? _receiveTask;
     private long _framesReceived;
     private long _bytesReceived;
+    private long _droppedFrames;
     private int _disposed;
 
     public FrameReceiver(ITransportFactory transportFactory, Func<byte[], BitmapSource>? decoder = null)
+        : this(transportFactory, decoder, TimeProvider.System, DefaultMetricsInterval)
+    {
+    }
+
+    public FrameReceiver(
+        ITransportFactory transportFactory,
+        Func<byte[], BitmapSource>? decoder,
+        TimeProvider timeProvider,
+        TimeSpan? metricsInterval = null)
     {
         _transportFactory = transportFactory ?? throw new ArgumentNullException(nameof(transportFactory));
         _decoder = decoder ?? JpegFrameDecoder.Decode;
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        _metricsInterval = metricsInterval ?? DefaultMetricsInterval;
+        if (_metricsInterval <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(metricsInterval), metricsInterval, "Chu kỳ cập nhật thông số phải > 0.");
+        }
+
+        _metricsTracker = new StreamMetricsTracker(_timeProvider);
     }
 
     /// <summary>Khung hình mới đã giải mã (đã Freeze, gọi trên luồng nền).</summary>
@@ -38,6 +59,9 @@ public sealed class FrameReceiver : IAsyncDisposable
     /// <summary>Số khung nhận được trong giây vừa qua.</summary>
     public event Action<int>? FpsUpdated;
 
+    /// <summary>US21: thông số FPS và KB/s theo cửa sổ trượt 1 giây (cập nhật định kỳ).</summary>
+    public event Action<StreamMetricsSnapshot>? MetricsUpdated;
+
     /// <summary>Kênh hình bị đóng (Host ngắt, sai token, lỗi mạng). Tham số là lý do tiếng Việt.</summary>
     public event Action<string>? Disconnected;
 
@@ -45,7 +69,11 @@ public sealed class FrameReceiver : IAsyncDisposable
 
     public long BytesReceived => Interlocked.Read(ref _bytesReceived);
 
+    public long DroppedFrames => Interlocked.Read(ref _droppedFrames);
+
     public bool IsRunning => _receiveTask is { IsCompleted: false };
+
+    public StreamMetricsSnapshot GetMetricsSnapshot() => _metricsTracker.GetSnapshot();
 
     /// <summary>Kết nối kênh 5001 và bắt đầu nhận hình bằng token phiên từ <c>AUTH_OK</c>.</summary>
     public async Task StartAsync(
@@ -100,14 +128,63 @@ public sealed class FrameReceiver : IAsyncDisposable
         }
 
         _lifetime = new CancellationTokenSource();
-        _receiveTask = ReceiveLoopAsync(_messageIO, _lifetime.Token);
+        _receiveTask = RunReceiverAsync(_messageIO, _lifetime.Token);
     }
 
-    private async Task ReceiveLoopAsync(MessageIO messageIO, CancellationToken cancellationToken)
+    private async Task RunReceiverAsync(MessageIO messageIO, CancellationToken cancellationToken)
     {
+        using var slot = new LatestFrameSlot<byte[]>(
+            onDropped: _ => Interlocked.Increment(ref _droppedFrames),
+            disposeDropped: false);
+        using var decoderCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var metricsCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        Task decodeTask = Task.Run(() => DecodeLoopAsync(slot, decoderCts.Token), CancellationToken.None);
+        Task metricsTask = Task.Run(() => MetricsLoopAsync(metricsCts.Token), CancellationToken.None);
+
         string reason = "Kênh hình đã đóng.";
-        int framesThisSecond = 0;
-        long windowStart = Stopwatch.GetTimestamp();
+        try
+        {
+            reason = await ReceiveLoopAsync(messageIO, slot, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            slot.Complete();
+            if (cancellationToken.IsCancellationRequested)
+            {
+                decoderCts.Cancel();
+            }
+
+            metricsCts.Cancel();
+
+            try
+            {
+                await decodeTask.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (decoderCts.IsCancellationRequested)
+            {
+            }
+
+            try
+            {
+                await metricsTask.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (metricsCts.IsCancellationRequested)
+            {
+            }
+
+            _metricsTracker.Reset();
+            FpsUpdated?.Invoke(0);
+            MetricsUpdated?.Invoke(new StreamMetricsSnapshot(0, 0.0));
+            Disconnected?.Invoke(reason);
+        }
+    }
+
+    private async Task<string> ReceiveLoopAsync(
+        MessageIO messageIO,
+        LatestFrameSlot<byte[]> slot,
+        CancellationToken cancellationToken)
+    {
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -118,8 +195,7 @@ public sealed class FrameReceiver : IAsyncDisposable
 
                 if (message is null)
                 {
-                    reason = "Host đã đóng kênh hình (sai token hoặc phiên đã kết thúc).";
-                    return;
+                    return "Host đã đóng kênh hình (sai token hoặc phiên đã kết thúc).";
                 }
 
                 if (message.Type == MessageType.FramePart)
@@ -130,45 +206,52 @@ public sealed class FrameReceiver : IAsyncDisposable
 
                 if (message.Type != MessageType.Frame)
                 {
-                    reason = $"Host gửi gói {message.Type} không hợp lệ trên kênh hình.";
-                    return;
+                    return $"Host gửi gói {message.Type} không hợp lệ trên kênh hình.";
                 }
 
                 Interlocked.Increment(ref _framesReceived);
                 Interlocked.Add(ref _bytesReceived, message.Payload.Length);
-
-                BitmapSource? frame = TryDecode(message.Payload);
-                if (frame is not null)
-                {
-                    FrameReady?.Invoke(frame);
-                }
-
-                framesThisSecond++;
-                TimeSpan elapsed = Stopwatch.GetElapsedTime(windowStart);
-                if (elapsed >= TimeSpan.FromSeconds(1))
-                {
-                    FpsUpdated?.Invoke((int)Math.Round(framesThisSecond / elapsed.TotalSeconds));
-                    framesThisSecond = 0;
-                    windowStart = Stopwatch.GetTimestamp();
-                }
+                _metricsTracker.RecordBytes(message.Payload.Length);
+                slot.Publish(message.Payload);
             }
+
+            return "Đã dừng nhận hình.";
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            reason = "Đã dừng nhận hình.";
+            return "Đã dừng nhận hình.";
         }
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
         {
-            reason = cancellationToken.IsCancellationRequested ? "Đã dừng nhận hình." : "Mất kết nối kênh hình.";
+            return cancellationToken.IsCancellationRequested ? "Đã dừng nhận hình." : "Mất kết nối kênh hình.";
         }
         catch (ProtocolException)
         {
-            reason = "Host gửi dữ liệu hình không hợp lệ.";
+            return "Host gửi dữ liệu hình không hợp lệ.";
         }
-        finally
+    }
+
+    private async Task DecodeLoopAsync(LatestFrameSlot<byte[]> slot, CancellationToken cancellationToken)
+    {
+        await foreach (byte[] jpeg in slot.ReadAllAsync(cancellationToken).ConfigureAwait(false))
         {
-            FpsUpdated?.Invoke(0);
-            Disconnected?.Invoke(reason);
+            BitmapSource? frame = TryDecode(jpeg);
+            if (frame is not null)
+            {
+                _metricsTracker.RecordFrame();
+                FrameReady?.Invoke(frame);
+            }
+        }
+    }
+
+    private async Task MetricsLoopAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(_metricsInterval, _timeProvider);
+        while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+        {
+            StreamMetricsSnapshot snapshot = _metricsTracker.GetSnapshot();
+            FpsUpdated?.Invoke(snapshot.Fps);
+            MetricsUpdated?.Invoke(snapshot);
         }
     }
 

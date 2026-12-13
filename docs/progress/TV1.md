@@ -8,14 +8,35 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US14` (TLS 1.2/1.3 + vân tay SHA-256 TOFU cho cả 3 kênh) — chờ test tay 2 máy + Wireshark
-* **Nhánh Git hiện tại:** `feature/US14-tls`
-* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln -c Release` (0 Warning, 0 Error) · `dotnet test -c Release` (188/188 passed; US14 11/11)
-* **Bước tiếp theo khi mở phiên mới:** Test tay `US14` trên 2 máy + chụp Wireshark, tạo PR vào `develop`; sau đó làm `US15` / `US21`. `US23`, `US25`, `US26`, `US31` (phụ thuộc US14) có thể bắt đầu sau khi PR này merge.
+* **US đang làm / vừa xong:** Vừa hoàn thành `US21` (NoDelay=true kênh 5000, drop khung cũ Host/Controller, bỏ qua khung không đổi bằng pixel sampling, hiển thị `FPS` / `KB/s` / `Ping` trên StatusBar) — chờ test tay đo số liệu & tạo PR vào `develop`
+* **Nhánh Git hiện tại:** `feature/US21-perf`
+* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln -c Release` (0 Warning, 0 Error) · `dotnet test -c Release` (207/207 passed; US21 19/19)
+* **Bước tiếp theo khi mở phiên mới:** Chạy kiểm thử thủ công 2 máy (hoặc LAN/localhost) xác nhận StatusBar (`FPS`, `KB/s`, `Ping`) và băng thông giảm về `0.0 KB/s` khi Host đứng yên, tạo PR vào `develop`; sau đó sang `US15` / `US30` / `US32`.
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US21 — Tối ưu độ trễ, bỏ khung cũ, bỏ qua khung không đổi và StatusBar hiệu năng
+
+* **Ngày:** `2026-12-13`
+* **US / Nhánh:** `US21` (`feature/US21-perf`)
+* **Đã hoàn thành:**
+  * **Kênh điều khiển `5000` (`NoDelay = true`):** Kiểm tra xác nhận `TcpTransportFactory`, `TlsTransportFactory`, `HostServer` (`client.NoDelay = true`) và `ControllerClient` (`noDelay: true`) đều tắt Nagle cho toàn bộ socket kênh `5000`; giữ nguyên chữ ký public đã khóa của `MessageType`, `ProtocolMessage`, `MessageIO`, `ITransportFactory`.
+  * `src/RemoteDesktop.Core/Transport/LatestFrameSlot.cs` (mới): lớp tiện ích generic thread-safe bọc `Channel.CreateBounded<T>(1)` với `BoundedChannelFullMode.DropOldest`, tự động gọi `Dispose()` cho tài nguyên `IDisposable` bị bỏ qua hoặc còn sót khi đóng slot.
+  * `src/RemoteDesktop.Host/Capture/FrameChangeDetector.cs` (mới): phát hiện thay đổi khung hình phía Host bằng kỹ thuật pixel sampling bước nhảy cố định (`DefaultSampleStep = 16`) qua `Bitmap.LockBits` + copy từng dòng lấy mẫu vào buffer dùng lại / `ReadOnlySpan<byte>` (không dùng `Bitmap.GetPixel()`). Khung đầu tiên, đổi độ phân giải hoặc đổi format luôn trả `true`; tách biệt hoàn toàn để không xung đột `US27` (`DirtyRectEncoder` / `FRAME_PART`).
+  * `src/RemoteDesktop.Host/Capture/ScreenCaptureService.cs` & `src/RemoteDesktop.Host/Capture/VideoStreamServer.cs` (sửa): tách `CaptureScreen()` trả `Bitmap`; `VideoStreamServer` tách luồng chụp + kiểm tra `FrameChangeDetector` khỏi luồng nén JPEG + gửi mạng qua `LatestFrameSlot`. Khi màn hình đứng yên → bỏ qua nén JPEG và không gửi `FRAME`; khi mạng chậm hơn chụp → drop khung cũ và `Dispose()` ngay `Bitmap` bị bỏ qua. Bổ sung factory nội bộ `CreateWithBitmapSource` phục vụ test không cần desktop thật.
+  * `src/RemoteDesktop.Controller/Rendering/StreamMetricsTracker.cs` (mới) & `src/RemoteDesktop.Controller/Rendering/FrameReceiver.cs` (sửa): tách luồng đọc socket khỏi luồng giải mã JPEG bằng `LatestFrameSlot<byte[]>` (drop khung trung gian chưa giải mã); `StreamMetricsTracker` tính `FPS` và `KB/s` (`bytes / 1024.0`) theo cửa sổ trượt 1 giây dùng `TimeProvider`, tự giảm về `0` / `0.0 KB/s` khi Host đứng yên (cập nhật định kỳ 500 ms qua `PeriodicTimer` và sự kiện `MetricsUpdated`).
+  * `src/RemoteDesktop.App/Views/ControllerWindow.xaml(.cs)` (**file của TV3**, sửa tối thiểu): thêm `BandwidthText` (`-- KB/s`) vào StatusBar, nối `_uiFrameSlot` (`LatestFrameSlot<BitmapSource>`) và `MetricsUpdated` qua `Dispatcher.InvokeAsync` để hiển thị rõ `FPS`, `KB/s` và `Ping (ms)`.
+  * `src/RemoteDesktop.Tests/PerformanceOptimizationTests.cs` (mới, 19 test cases): kiểm thử `FrameChangeDetector`, `LatestFrameSlot` (ghi 10 đọc khung 10, `Dispose` 9 khung cũ + khung sót), `StreamMetricsTracker` (với `ManualTimeProvider`, bao gồm tự về `0` và thread-safety), `NoDelay = true` (TCP & TLS loopback qua `HostServer`/`ControllerClient`), và tích hợp `VideoStreamServer` / `FrameReceiver` (skip khung tĩnh, drop + dispose `Bitmap` khi mạng chậm, drop khung trung gian khi decoder chậm, metrics về `0` khi idle).
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (207/207 passed; US21 19/19).
+* **Cần thành viên tự kiểm tra (Manual, 2 máy):**
+  1. Chạy Host + Controller qua LAN/localhost, giữ nguyên màn hình Host 2–3 giây → quan sát StatusBar phía Controller tự giảm về `FPS: 0 | 0.0 KB/s` (Ping vẫn cập nhật bình thường).
+  2. Di chuyển cửa sổ, gõ chữ hoặc cuộn trang trên Host → `FPS` và `KB/s` tăng ngay lập tức, thao tác chuột/phím phản hồi mượt (không trễ dồn hàng đợi).
+  3. Chạy liên tục 5–10 phút và theo dõi Task Manager (RAM/Handles) để xác nhận không tăng bộ nhớ/GDI handle bất thường.
+* **Ghi chú / Việc còn dở:** Chưa đụng `FRAME_PART`/`DirtyRectEncoder` (`US27`, Sprint 3 của TV2). Chờ người dùng tự chạy kiểm thử thực tế trên app WPF và mở PR vào `develop`.
+
+---
 
 ### US14 — Mã hóa TLS 1.2/1.3 & xác nhận vân tay SHA-256 (TOFU)
 
