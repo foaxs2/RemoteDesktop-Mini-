@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 401.442 403" width="401.442" height="403" style="--bg:#FFFFFF;--fg:#1E293B;--line:#64748B;--muted:#475569;--surface:#F8FAFC;--border:#CBD5E1;background:var(--bg)">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap');
+  text { font-family: 'Inter', system-ui, sans-serif; }
+  svg {
+    /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
+    --_text:          var(--fg);
+    --_text-sec:      var(--muted, color-mix(in srgb, var(--fg) 60%, var(--bg)));
+    --_text-muted:    var(--muted, color-mix(in srgb, var(--fg) 40%, var(--bg)));
+    --_text-faint:    color-mix(in srgb, var(--fg) 25%, var(--bg));
+    --_line:          var(--line, color-mix(in srgb, var(--fg) 50%, var(--bg)));
+    --_arrow:         var(--accent, color-mix(in srgb, var(--fg) 85%, var(--bg)));
+    --_node-fill:     var(--surface, color-mix(in srgb, var(--fg) 3%, var(--bg)));
+    --_node-stroke:   var(--border, color-mix(in srgb, var(--fg) 20%, var(--bg)));
+    --_group-fill:    var(--bg);
+    --_group-hdr:     color-mix(in srgb, var(--fg) 5%, var(--bg));
+    --_inner-stroke:  color-mix(in srgb, var(--fg) 12%, var(--bg));
+    --_key-badge:     color-mix(in srgb, var(--fg) 10%, var(--bg));
+  }
+</style>
+<defs>
+  <marker id="seq-arrow" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse">
+    <polygon points="0 0, 8 2.5, 0 5" fill="var(--_arrow)" />
+  </marker>
+  <marker id="seq-arrow-open" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse">
+    <polyline points="0 0, 8 2.5, 0 5" fill="none" stroke="var(--_arrow)" stroke-width="1" />
+  </marker>
+</defs>
+<line class="lifeline" data-actor="C" x1="86.61500000000001" y1="70" x2="86.61500000000001" y2="373" stroke="var(--_line)" stroke-width="0.75" stroke-dasharray="6 4" />
+<line class="lifeline" data-actor="H" x1="305.15700000000004" y1="70" x2="305.15700000000004" y2="373" stroke="var(--_line)" stroke-width="0.75" stroke-dasharray="6 4" />
+<g class="block" data-type="loop" data-label="Từng khối &lt;= 8 KB">
+  <rect x="30" y="198" width="325.15700000000004" height="60" rx="0" ry="0" fill="none" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="30" y="198" width="164" height="20" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="38" y="208" font-size="11" font-weight="600" fill="var(--_text-sec)" dy="3.8499999999999996">loop [Từng khối &lt;= 8 KB]</text>
+</g>
+<g class="message" data-from="C" data-to="H" data-label="CHANNEL_AUTH|&lt;token&gt; (Kênh 5002)" data-line-style="solid" data-arrow-head="filled" data-self="false">
+  <line x1="86.61500000000001" y1="90" x2="305.15700000000004" y2="90" stroke="var(--_line)" stroke-width="1" marker-end="url(#seq-arrow)" />
+  <rect x="90.88600000000002" y="71.85" width="210" height="16.3" rx="2" ry="2" fill="var(--bg)" />
+  <text x="195.88600000000002" y="80" font-size="11" text-anchor="middle" font-weight="400" fill="var(--_text-muted)" dy="3.8499999999999996">CHANNEL_AUTH|&lt;token&gt; (Kênh 5002)</text>
+</g>
+<g class="message" data-from="C" data-to="H" data-label="FILE_OFFER|&lt;name&gt;|&lt;size&gt;|&lt;sha256&gt;" data-line-style="solid" data-arrow-head="filled" data-self="false">
+  <line x1="86.61500000000001" y1="130" x2="305.15700000000004" y2="130" stroke="var(--_line)" stroke-width="1" marker-end="url(#seq-arrow)" />
+  <rect x="87.88600000000002" y="111.85" width="216" height="16.3" rx="2" ry="2" fill="var(--bg)" />
+  <text x="195.88600000000002" y="120" font-size="11" text-anchor="middle" font-weight="400" fill="var(--_text-muted)" dy="3.8499999999999996">FILE_OFFER|&lt;name&gt;|&lt;size&gt;|&lt;sha256&gt;</text>
+</g>
+<g class="message" data-from="H" data-to="C" data-label="FILE_ACCEPT" data-line-style="dashed" data-arrow-head="filled" data-self="false">
+  <line x1="305.15700000000004" y1="170" x2="86.61500000000001" y2="170" stroke="var(--_line)" stroke-width="1" stroke-dasharray="6 4" marker-end="url(#seq-arrow)" />
+  <rect x="151.88600000000002" y="151.85" width="88" height="16.3" rx="2" ry="2" fill="var(--bg)" />
+  <text x="195.88600000000002" y="160" font-size="11" text-anchor="middle" font-weight="400" fill="var(--_text-muted)" dy="3.8499999999999996">FILE_ACCEPT</text>
+</g>
+<g class="message" data-from="C" data-to="H" data-label="FILE_CHUNK|&lt;bytes&gt;" data-line-style="solid" data-arrow-head="filled" data-self="false">
+  <line x1="86.61500000000001" y1="238" x2="305.15700000000004" y2="238" stroke="var(--_line)" stroke-width="1" marker-end="url(#seq-arrow)" />
+  <rect x="133.38600000000002" y="219.85" width="125" height="16.3" rx="2" ry="2" fill="var(--bg)" />
+  <text x="195.88600000000002" y="228" font-size="11" text-anchor="middle" font-weight="400" fill="var(--_text-muted)" dy="3.8499999999999996">FILE_CHUNK|&lt;bytes&gt;</text>
+</g>
+<g class="message" data-from="C" data-to="H" data-label="FILE_DONE" data-line-style="solid" data-arrow-head="filled" data-self="false">
+  <line x1="86.61500000000001" y1="278" x2="305.15700000000004" y2="278" stroke="var(--_line)" stroke-width="1" marker-end="url(#seq-arrow)" />
+  <rect x="159.88600000000002" y="259.85" width="72" height="16.3" rx="2" ry="2" fill="var(--bg)" />
+  <text x="195.88600000000002" y="268" font-size="11" text-anchor="middle" font-weight="400" fill="var(--_text-muted)" dy="3.8499999999999996">FILE_DONE</text>
+</g>
+<g class="message" data-from="H" data-to="C" data-label="FILE_VERIFIED|OK" data-line-style="dashed" data-arrow-head="filled" data-self="false">
+  <line x1="305.15700000000004" y1="333" x2="86.61500000000001" y2="333" stroke="var(--_line)" stroke-width="1" stroke-dasharray="6 4" marker-end="url(#seq-arrow)" />
+  <rect x="139.88600000000002" y="314.85" width="112" height="16.3" rx="2" ry="2" fill="var(--bg)" />
+  <text x="195.88600000000002" y="323" font-size="11" text-anchor="middle" font-weight="400" fill="var(--_text-muted)" dy="3.8499999999999996">FILE_VERIFIED|OK</text>
+</g>
+<g class="note" data-position="over" data-actors="H">
+  <polygon points="238.872,286 365.442,286 371.442,292 371.442,309 238.872,309" fill="var(--bg)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <polygon points="365.442,286 371.442,292 365.442,292" fill="var(--_inner-stroke)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="305.15700000000004" y="297.5" font-size="11" text-anchor="middle" font-weight="400" fill="var(--_text-muted)" dy="3.8499999999999996">Tính SHA-256 file .part</text>
+</g>
+<g class="actor" data-id="C" data-label="Controller" data-type="participant">
+  <rect x="40" y="30" width="93.23000000000002" height="40" rx="4" ry="4" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="86.61500000000001" y="50" font-size="13" text-anchor="middle" font-weight="500" fill="var(--_text)" dy="4.55">Controller</text>
+</g>
+<g class="actor" data-id="H" data-label="Host" data-type="participant">
+  <rect x="265.15700000000004" y="30" width="80" height="40" rx="4" ry="4" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="305.15700000000004" y="50" font-size="13" text-anchor="middle" font-weight="500" fill="var(--_text)" dy="4.55">Host</text>
+</g>
+</svg>
