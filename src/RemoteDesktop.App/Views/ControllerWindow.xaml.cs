@@ -16,6 +16,7 @@ using RemoteDesktop.Controller.SystemOps;
 using RemoteDesktop.Core.Protocol;
 using RemoteDesktop.Core.Security;
 using RemoteDesktop.Core.Transport;
+using RemoteDesktop.Controller.Files;
 using RemoteDesktop.App.Views.Panels;
 
 namespace RemoteDesktop.App.Views;
@@ -37,6 +38,7 @@ public partial class ControllerWindow : Window
     private RemoteScreenshotClient? _screenshotClient;
     private RemotePowerClient? _powerClient;
     private ProcessManagerWindow? _processManagerWindow;
+    private FileTransferWindow? _fileTransferWindow;
     private HostScreenInfo? _hostScreen;
     private int _wheelRemainder;
 
@@ -329,6 +331,8 @@ public partial class ControllerWindow : Window
         _lifetime.Cancel();
         _processManagerWindow?.Close();
         _processManagerWindow = null;
+        _fileTransferWindow?.Close();
+        _fileTransferWindow = null;
         if (_processClient is not null)
         {
             await _processClient.DisposeAsync();
@@ -375,6 +379,36 @@ public partial class ControllerWindow : Window
             "Thông báo",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
+    }
+
+    private void OnFileTransferClick(object sender, RoutedEventArgs e)
+    {
+        ControllerClient? client = _client;
+        string? sessionToken = client?.SessionToken;
+        if (client?.Status != ControllerConnectionStatus.Connected ||
+            string.IsNullOrWhiteSpace(sessionToken))
+        {
+            MessageBox.Show(
+                this,
+                "Hãy kết nối và xác thực với Host trước khi gửi tệp.",
+                "Chưa kết nối",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        if (_fileTransferWindow is { IsVisible: true })
+        {
+            _fileTransferWindow.Activate();
+            return;
+        }
+
+        _fileTransferWindow = new FileTransferWindow(_hostIp, sessionToken, _transportFactory)
+        {
+            Owner = this
+        };
+        _fileTransferWindow.Closed += (_, _) => _fileTransferWindow = null;
+        _fileTransferWindow.Show();
     }
 
     private void OnPowerMenuClick(object sender, RoutedEventArgs e)
