@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Diagnostics;
 using System.ComponentModel;
@@ -29,7 +30,7 @@ public partial class ControllerWindow : Window
     private readonly CancellationTokenSource _lifetime = new();
     private ControllerClient? _client;
     private FrameReceiver? _frameReceiver;
-    private BitmapSource? _pendingFrame;
+    private readonly LatestFrameSlot<BitmapSource> _uiFrameSlot = new();
     private int _renderScheduled;
     private bool _closing;
     private RemoteMouseInput? _mouse;
@@ -129,12 +130,14 @@ public partial class ControllerWindow : Window
 
         _frameReceiver = new FrameReceiver(_transportFactory);
         _frameReceiver.FrameReady += OnFrameReady;
-        _frameReceiver.FpsUpdated += fps => Dispatcher.InvokeAsync(() => FpsText.Text = $"FPS: {fps}");
+        _frameReceiver.MetricsUpdated += metrics => Dispatcher.InvokeAsync(() => UpdateStreamMetrics(metrics));
         _frameReceiver.Disconnected += reason => Dispatcher.InvokeAsync(() =>
         {
             if (!_closing)
             {
                 ConnectionStatusText.Text = $"Kênh hình: {reason}";
+                FpsText.Text = "FPS: 0";
+                BandwidthText.Text = "0.0 KB/s";
             }
         });
 
@@ -151,13 +154,28 @@ public partial class ControllerWindow : Window
         }
     }
 
+    private void UpdateStreamMetrics(StreamMetricsSnapshot metrics)
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        FpsText.Text = $"FPS: {metrics.Fps}";
+        BandwidthText.Text = string.Create(CultureInfo.InvariantCulture, $"{metrics.KilobytesPerSecond:0.0} KB/s");
+    }
+
     /// <summary>
-    /// Nhận khung trên luồng nền. Chỉ giữ khung mới nhất và tối đa 1 lần vẽ đang chờ trên UI thread,
+    /// Nhận khung trên luồng nền. Chỉ giữ khung mới nhất qua <see cref="LatestFrameSlot{T}"/> và tối đa 1 lần vẽ đang chờ trên UI thread,
     /// để UI bận không làm hàng đợi Dispatcher (và RAM) phình ra.
     /// </summary>
     private void OnFrameReady(BitmapSource frame)
     {
-        Interlocked.Exchange(ref _pendingFrame, frame);
+        if (_closing || !_uiFrameSlot.Publish(frame))
+        {
+            return;
+        }
+
         if (Interlocked.Exchange(ref _renderScheduled, 1) == 0)
         {
             Dispatcher.InvokeAsync(RenderPendingFrame);
@@ -167,8 +185,7 @@ public partial class ControllerWindow : Window
     private void RenderPendingFrame()
     {
         Interlocked.Exchange(ref _renderScheduled, 0);
-        BitmapSource? frame = Interlocked.Exchange(ref _pendingFrame, null);
-        if (frame is null || _closing)
+        if (_closing || !_uiFrameSlot.TryTakeLatest(out BitmapSource? frame) || frame is null)
         {
             return;
         }
@@ -309,6 +326,7 @@ public partial class ControllerWindow : Window
 
         ConnectionStatusText.Text = message;
         FpsText.Text = "FPS: --";
+        BandwidthText.Text = "-- KB/s";
         PingText.Text = "Ping: -- ms";
     }
 
@@ -327,6 +345,7 @@ public partial class ControllerWindow : Window
     {
         _closing = true;
         _lifetime.Cancel();
+        _uiFrameSlot.Dispose();
         _processManagerWindow?.Close();
         _processManagerWindow = null;
         if (_processClient is not null)

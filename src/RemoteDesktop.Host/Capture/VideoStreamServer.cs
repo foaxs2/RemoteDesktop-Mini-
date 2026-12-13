@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Drawing;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.ExceptionServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
@@ -28,29 +30,73 @@ public sealed class VideoStreamServer : IAsyncDisposable
 
     private readonly TcpListener _listener;
     private readonly ITransportFactory _transportFactory;
-    private readonly Func<byte[]> _frameSource;
+    private readonly Func<byte[]>? _frameSource;
+    private readonly Func<Bitmap>? _bitmapSource;
+    private readonly int _sampleStep;
     private readonly object _sync = new();
     private readonly List<Task> _connections = new();
     private byte[]? _sessionToken;
     private CancellationTokenSource? _activeStream;
     private CancellationTokenSource? _shutdown;
     private Task? _acceptLoop;
+    private long _framesSent;
+    private long _framesSkippedUnchanged;
+    private long _framesDroppedOldest;
     private bool _started;
 
     /// <param name="transportFactory">TCP (Sprint 1) hoặc TLS (US14) — không đổi logic kênh.</param>
-    /// <param name="frameSource">Nguồn khung JPEG; mặc định <see cref="ScreenCaptureService"/> (q0.6, s0.7).</param>
+    /// <param name="frameSource">Nguồn khung JPEG; mặc định dùng <see cref="ScreenCaptureService"/> kèm <see cref="FrameChangeDetector"/>.</param>
     public VideoStreamServer(
         ITransportFactory transportFactory,
         Func<byte[]>? frameSource = null,
         IPAddress? address = null,
         int port = DefaultPort,
         int targetFps = DefaultFps)
+        : this(
+            transportFactory,
+            frameSource,
+            frameSource is null ? new ScreenCaptureService().CaptureScreen : null,
+            address,
+            port,
+            targetFps,
+            FrameChangeDetector.DefaultSampleStep)
+    {
+    }
+
+    internal static VideoStreamServer CreateWithBitmapSource(
+        ITransportFactory transportFactory,
+        Func<Bitmap> bitmapSource,
+        IPAddress? address = null,
+        int port = DefaultPort,
+        int targetFps = DefaultFps,
+        int sampleStep = FrameChangeDetector.DefaultSampleStep)
+    {
+        ArgumentNullException.ThrowIfNull(bitmapSource);
+        return new VideoStreamServer(
+            transportFactory,
+            frameSource: null,
+            bitmapSource: bitmapSource,
+            address: address,
+            port: port,
+            targetFps: targetFps,
+            sampleStep: sampleStep);
+    }
+
+    private VideoStreamServer(
+        ITransportFactory transportFactory,
+        Func<byte[]>? frameSource,
+        Func<Bitmap>? bitmapSource,
+        IPAddress? address,
+        int port,
+        int targetFps,
+        int sampleStep)
     {
         _transportFactory = transportFactory ?? throw new ArgumentNullException(nameof(transportFactory));
         ArgumentOutOfRangeException.ThrowIfLessThan(port, 0);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 65535);
         ArgumentOutOfRangeException.ThrowIfLessThan(targetFps, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(targetFps, 60);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleStep);
 
         address ??= IPAddress.Any;
         if (address.AddressFamily != AddressFamily.InterNetwork)
@@ -58,13 +104,9 @@ public sealed class VideoStreamServer : IAsyncDisposable
             throw new ArgumentException("Host chỉ hỗ trợ địa chỉ IPv4.", nameof(address));
         }
 
-        if (frameSource is null)
-        {
-            var capture = new ScreenCaptureService();
-            frameSource = () => capture.Capture(DefaultQuality, DefaultScale);
-        }
-
         _frameSource = frameSource;
+        _bitmapSource = bitmapSource;
+        _sampleStep = sampleStep;
         TargetFps = targetFps;
         _listener = new TcpListener(address, port);
     }
@@ -72,6 +114,12 @@ public sealed class VideoStreamServer : IAsyncDisposable
     public event Action<string>? LogMessage;
 
     public int TargetFps { get; }
+
+    public long FramesSent => Interlocked.Read(ref _framesSent);
+
+    public long FramesSkippedUnchanged => Interlocked.Read(ref _framesSkippedUnchanged);
+
+    public long FramesDroppedOldest => Interlocked.Read(ref _framesDroppedOldest);
 
     public IPEndPoint LocalEndpoint =>
         _listener.LocalEndpoint as IPEndPoint
@@ -233,21 +281,159 @@ public sealed class VideoStreamServer : IAsyncDisposable
 
     private async Task StreamFramesAsync(MessageIO messageIO, CancellationToken cancellationToken)
     {
+        using var slot = new LatestFrameSlot<PendingHostFrame>(
+            onDropped: _ => Interlocked.Increment(ref _framesDroppedOldest),
+            disposeDropped: true);
+        using var loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        Task captureTask = Task.Run(() => CaptureLoopAsync(slot, loopCts.Token), CancellationToken.None);
+        Task sendTask = Task.Run(() => SendLoopAsync(messageIO, slot, loopCts.Token), CancellationToken.None);
+
+        await Task.WhenAny(captureTask, sendTask).ConfigureAwait(false);
+        loopCts.Cancel();
+        slot.Complete();
+
+        Exception? firstError = null;
+        try
+        {
+            await captureTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (loopCts.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            firstError ??= ex;
+        }
+
+        try
+        {
+            await sendTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (loopCts.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            firstError ??= ex;
+        }
+
+        if (firstError is not null)
+        {
+            ExceptionDispatchInfo.Throw(firstError);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    private async Task CaptureLoopAsync(
+        LatestFrameSlot<PendingHostFrame> slot,
+        CancellationToken cancellationToken)
+    {
         var frameInterval = TimeSpan.FromSeconds(1.0 / TargetFps);
+        FrameChangeDetector? detector = _bitmapSource is not null
+            ? new FrameChangeDetector(_sampleStep)
+            : null;
+
         while (!cancellationToken.IsCancellationRequested)
         {
             long started = Stopwatch.GetTimestamp();
 
-            // Chụp + nén trên thread pool để không chặn luồng I/O.
-            byte[] jpeg = await Task.Run(_frameSource, cancellationToken).ConfigureAwait(false);
-            await messageIO
-                .WriteAsync(new ProtocolMessage(MessageType.Frame, jpeg), cancellationToken)
-                .ConfigureAwait(false);
+            if (_bitmapSource is not null)
+            {
+                CaptureBitmapAndPublish(slot, detector!, cancellationToken);
+            }
+            else
+            {
+                byte[] jpeg = _frameSource!();
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    slot.Publish(PendingHostFrame.FromJpeg(jpeg));
+                }
+            }
 
             TimeSpan remaining = frameInterval - Stopwatch.GetElapsedTime(started);
             if (remaining > TimeSpan.Zero)
             {
                 await Task.Delay(remaining, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private void CaptureBitmapAndPublish(
+        LatestFrameSlot<PendingHostFrame> slot,
+        FrameChangeDetector detector,
+        CancellationToken cancellationToken)
+    {
+        Bitmap? bitmap = null;
+        try
+        {
+            bitmap = _bitmapSource!();
+            if (bitmap is null || cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (!detector.HasChanged(bitmap))
+            {
+                Interlocked.Increment(ref _framesSkippedUnchanged);
+                return;
+            }
+
+            PendingHostFrame pending = PendingHostFrame.FromBitmap(bitmap);
+            bitmap = null;
+            slot.Publish(pending);
+        }
+        finally
+        {
+            bitmap?.Dispose();
+        }
+    }
+
+    private async Task SendLoopAsync(
+        MessageIO messageIO,
+        LatestFrameSlot<PendingHostFrame> slot,
+        CancellationToken cancellationToken)
+    {
+        await foreach (PendingHostFrame pending in slot.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+        {
+            byte[] jpeg;
+            using (pending)
+            {
+                jpeg = pending.EncodedJpeg
+                    ?? ScreenCaptureService.EncodeScaledJpeg(pending.Bitmap!, DefaultQuality, DefaultScale);
+            }
+
+            await messageIO
+                .WriteAsync(new ProtocolMessage(MessageType.Frame, jpeg), cancellationToken)
+                .ConfigureAwait(false);
+            Interlocked.Increment(ref _framesSent);
+        }
+    }
+
+    private sealed class PendingHostFrame : IDisposable
+    {
+        private int _disposed;
+
+        private PendingHostFrame(Bitmap? bitmap, byte[]? encodedJpeg)
+        {
+            Bitmap = bitmap;
+            EncodedJpeg = encodedJpeg;
+        }
+
+        public Bitmap? Bitmap { get; }
+
+        public byte[]? EncodedJpeg { get; }
+
+        public static PendingHostFrame FromBitmap(Bitmap bitmap) => new(bitmap, encodedJpeg: null);
+
+        public static PendingHostFrame FromJpeg(byte[] jpeg) => new(bitmap: null, encodedJpeg: jpeg);
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                Bitmap?.Dispose();
             }
         }
     }

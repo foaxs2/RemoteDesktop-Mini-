@@ -171,6 +171,8 @@
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
           <TextBlock x:Name="FpsText" Text="FPS: --" Foreground="#475569" FontSize="12" />
           <TextBlock Text=" | " Foreground="#94A3B8" FontSize="12" />
+          <TextBlock x:Name="BandwidthText" Text="-- KB/s" Foreground="#475569" FontSize="12" />
+          <TextBlock Text=" | " Foreground="#94A3B8" FontSize="12" />
           <TextBlock x:Name="PingText" Text="Ping: -- ms" Foreground="#475569" FontSize="12" />
           <TextBlock Text=" | " Foreground="#94A3B8" FontSize="12" />
           <TextBlock x:Name="QualityStatusText" Text="JPEG 60%" Foreground="#475569" FontSize="12" />
