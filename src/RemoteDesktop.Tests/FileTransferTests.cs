@@ -15,6 +15,11 @@ public sealed class FileTransferTests : IDisposable
     private readonly string _directory = Path.Combine(
         Path.GetTempPath(), "rdm-us23-" + Guid.NewGuid().ToString("N"));
 
+    private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+
     public FileTransferTests()
     {
         Directory.CreateDirectory(_directory);
@@ -80,13 +85,20 @@ public sealed class FileTransferTests : IDisposable
             await File.WriteAllBytesAsync(sourcePath, content);
 
             var client = new FileTransferClient(clientTransport, server.LocalEndpoint.Port);
+            var progressUpdates = new List<FileTransferProgress>();
             FileTransferResult result = await client.SendFileAsync(
-                IPAddress.Loopback.ToString(), SessionToken, sourcePath)
+                IPAddress.Loopback.ToString(),
+                SessionToken,
+                sourcePath,
+                new InlineProgress<FileTransferProgress>(progressUpdates.Add))
                 .WaitAsync(TimeSpan.FromSeconds(30));
 
             string savedPath = Path.Combine(receivedDirectory, "baocao.pdf");
             Assert.Equal(content.LongLength, result.Length);
             Assert.Equal(Convert.ToHexString(SHA256.HashData(content)), result.Sha256);
+            Assert.NotEmpty(progressUpdates);
+            Assert.Equal(content.LongLength, progressUpdates[^1].BytesSent);
+            Assert.Equal(content.LongLength, progressUpdates[^1].TotalBytes);
             Assert.Equal(content, await File.ReadAllBytesAsync(savedPath));
             Assert.Equal(result.Sha256, Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(savedPath))));
             Assert.Empty(Directory.GetFiles(receivedDirectory, "*.part"));
