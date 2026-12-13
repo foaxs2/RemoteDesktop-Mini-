@@ -48,24 +48,38 @@ public sealed class ScreenCaptureService
     {
         ValidateArguments(quality, scale);
 
-        var screen = GetPrimaryScreenSize();
         var stopwatch = Stopwatch.StartNew();
-
-        using var screenBitmap = new Bitmap(screen.Width, screen.Height, PixelFormat.Format24bppRgb);
-        using (var graphics = Graphics.FromImage(screenBitmap))
-        {
-            graphics.CopyFromScreen(0, 0, 0, 0, screen, CopyPixelOperation.SourceCopy);
-        }
-
-        var target = ComputeTargetSize(screen.Width, screen.Height, scale);
+        using var screenBitmap = CaptureScreen();
+        var target = ComputeTargetSize(screenBitmap.Width, screenBitmap.Height, scale);
         var jpeg = EncodeScaledJpeg(screenBitmap, quality, scale);
         stopwatch.Stop();
 
         var result = new CaptureResult(jpeg, target.Width, target.Height, stopwatch.Elapsed.TotalMilliseconds);
         _log?.Invoke(
-            $"[Capture] {screen.Width}x{screen.Height} -> {result.Width}x{result.Height}, " +
+            $"[Capture] {screenBitmap.Width}x{screenBitmap.Height} -> {result.Width}x{result.Height}, " +
             $"q={quality:0.##}, {result.ElapsedMs:0.0} ms, {result.SizeKb:0.0} KB");
         return result;
+    }
+
+    /// <summary>
+    /// Chụp màn hình chính thành <see cref="Bitmap"/> thô (chưa scale/nén).
+    /// Người gọi phải tự <see cref="Bitmap.Dispose()"/> sau khi sử dụng.
+    /// </summary>
+    public Bitmap CaptureScreen()
+    {
+        var screen = GetPrimaryScreenSize();
+        var screenBitmap = new Bitmap(screen.Width, screen.Height, PixelFormat.Format24bppRgb);
+        try
+        {
+            using var graphics = Graphics.FromImage(screenBitmap);
+            graphics.CopyFromScreen(0, 0, 0, 0, screen, CopyPixelOperation.SourceCopy);
+            return screenBitmap;
+        }
+        catch
+        {
+            screenBitmap.Dispose();
+            throw;
+        }
     }
 
     /// <summary>

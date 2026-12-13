@@ -1,0 +1,28 @@
+<UserControl x:Class="RemoteDesktop.App.Controls.RemoteScreenView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="#0F172A"
+             Focusable="True">
+  <Grid>
+    <Image x:Name="ScreenImage"
+           Stretch="Uniform"
+           RenderOptions.BitmapScalingMode="HighQuality"
+           HorizontalAlignment="Center"
+           VerticalAlignment="Center" />
+
+    <StackPanel x:Name="PlaceholderPanel"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center">
+      <TextBlock Text="Đang chờ khung hình từ máy Host..."
+                 Foreground="#94A3B8"
+                 FontSize="14"
+                 FontWeight="Medium"
+                 HorizontalAlignment="Center" />
+      <TextBlock Text="Tỷ lệ khung hình sẽ tự động giữ nguyên khi thay đổi kích thước cửa sổ"
+                 Foreground="#475569"
+                 FontSize="12"
+                 Margin="0,6,0,0"
+                 HorizontalAlignment="Center" />
+    </StackPanel>
+  </Grid>
+</UserControl>

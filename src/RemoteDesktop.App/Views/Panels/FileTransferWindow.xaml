@@ -1,0 +1,65 @@
+<Window x:Class="RemoteDesktop.App.Views.Panels.FileTransferWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Truyền tệp đến Host"
+        Width="560"
+        Height="300"
+        MinWidth="480"
+        MinHeight="260"
+        Background="#F8FAFC"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="24">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <TextBlock Text="Gửi tệp sang máy Host"
+               FontSize="20"
+               FontWeight="SemiBold"
+               Foreground="#0F172A" />
+    <DockPanel Grid.Row="1" Margin="0,18,0,12">
+      <Button x:Name="ChooseFileButton"
+              DockPanel.Dock="Right"
+              Content="Chọn tệp..."
+              Padding="14,7"
+              Click="OnChooseFileClick" />
+      <TextBlock x:Name="FileNameText"
+                 Text="Chưa chọn tệp"
+                 Foreground="#475569"
+                 VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis"
+                 Margin="0,0,12,0" />
+    </DockPanel>
+    <ProgressBar x:Name="TransferProgressBar"
+                 Grid.Row="2"
+                 Height="18"
+                 Minimum="0"
+                 Maximum="100"
+                 Value="0" />
+    <TextBlock x:Name="StatusText"
+               Grid.Row="3"
+               Margin="0,10,0,0"
+               Foreground="#475569"
+               Text="Tệp được gửi sau khi chủ máy Host chấp thuận." />
+    <StackPanel Grid.Row="4"
+                Orientation="Horizontal"
+                HorizontalAlignment="Right"
+                Margin="0,18,0,0">
+      <Button x:Name="CancelButton"
+              Content="Đóng"
+              Padding="14,7"
+              Margin="0,0,8,0"
+              Click="OnCancelClick" />
+      <Button x:Name="SendButton"
+              Content="Gửi tệp"
+              Padding="18,7"
+              IsEnabled="False"
+              Click="OnSendClick" />
+    </StackPanel>
+  </Grid>
+</Window>

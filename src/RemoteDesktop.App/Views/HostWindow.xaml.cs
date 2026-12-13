@@ -1,0 +1,498 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
+using System.Windows;
+using System.Windows.Media;
+using Microsoft.Win32;
+using RemoteDesktop.Core.Security;
+using RemoteDesktop.Core.Protocol;
+using RemoteDesktop.Core.Transport;
+using RemoteDesktop.Host.Capture;
+using RemoteDesktop.Host.Files;
+using RemoteDesktop.Host.Input;
+using RemoteDesktop.Host.Server;
+using RemoteDesktop.Host.SystemOps;
+using RemoteDesktop.App.Views.Panels;
+
+namespace RemoteDesktop.App.Views;
+
+public partial class HostWindow : Window
+{
+    private static readonly string[] VirtualAdapterKeywords =
+    [
+        "virtual", "vmware", "virtualbox", "vbox", "hyper-v",
+        "vethernet", "wsl", "tailscale", "zerotier", "loopback", "tunnel"
+    ];
+
+    private readonly ObservableCollection<string> _logs = new();
+    private readonly ITransportFactory? _transportFactory;
+    private readonly X509Certificate2? _hostCertificate;
+    private readonly string? _startupError;
+    private readonly string _fingerprint = string.Empty;
+    private readonly SemaphoreSlim _serverLock = new(1, 1);
+    private string _currentPassword = string.Empty;
+    private string _sharedFolder;
+    private bool _isConnected;
+    private HostServer? _hostServer;
+    private VideoStreamServer? _videoServer;
+    private FileChannelServer? _fileServer;
+    private readonly MouseCommandHandler _mouseHandler = new(new Win32InputSimulator());
+
+    public HostWindow()
+    {
+        InitializeComponent();
+
+        SessionLogList.ItemsSource = _logs;
+        _sharedFolder = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            "RemoteDesktopMini",
+            "Shared");
+
+        // US14: sinh/nạp chứng chỉ tự ký; lỗi thì không mở cổng (không bao giờ hạ xuống TCP thuần).
+        try
+        {
+            _hostCertificate = SelfSignedCertGenerator.LoadOrCreate();
+            _fingerprint = SelfSignedCertGenerator.GetSha256Fingerprint(_hostCertificate);
+            _transportFactory = new TlsTransportFactory(serverCertificate: _hostCertificate);
+        }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException)
+        {
+            _startupError = $"Không tạo/nạp được chứng chỉ TLS: {ex.Message}";
+        }
+
+        InitializeHostSession();
+        _mouseHandler.LogMessage += AppendLog;
+        Loaded += async (_, _) => await StartServersAsync();
+        Closed += async (_, _) =>
+        {
+            await StopServersAsync();
+            _hostCertificate?.Dispose();
+        };
+    }
+
+    // ---------- US09 (TV2): chạy kênh điều khiển 5000 + kênh hình 5001 ----------
+
+    private async Task StartServersAsync()
+    {
+        if (_transportFactory is null)
+        {
+            AppendLog(_startupError ?? "Chưa có chứng chỉ TLS nên không mở cổng.");
+            UpdateConnectionStatus(isConnected: false, statusText: "Lỗi chứng chỉ TLS");
+            return;
+        }
+
+        await _serverLock.WaitAsync();
+        try
+        {
+            _fileServer = new FileChannelServer(_transportFactory!, AskFileTransferPermissionAsync);
+            _fileServer.LogMessage += AppendLog;
+            await _fileServer.StartAsync();
+            _videoServer = new VideoStreamServer(_transportFactory!);
+            _videoServer.LogMessage += AppendLog;
+            await _videoServer.StartAsync();
+            await StartControlServerLockedAsync();
+            AppendLog("Đã mở cổng 5000 (điều khiển), 5001 (hình ảnh) và 5002 (truyền tệp).");
+        }
+        catch (System.Net.Sockets.SocketException ex)
+        {
+            AppendLog($"Không mở được cổng 5000/5001/5002: {ex.Message}. Có thể một Host khác đang chạy.");
+            if (_hostServer is not null)
+            {
+                await _hostServer.DisposeAsync();
+                _hostServer = null;
+            }
+
+            if (_videoServer is not null)
+            {
+                await _videoServer.DisposeAsync();
+                _videoServer = null;
+            }
+
+            if (_fileServer is not null)
+            {
+                await _fileServer.DisposeAsync();
+                _fileServer = null;
+            }
+
+            UpdateConnectionStatus(isConnected: false, statusText: "Lỗi mở cổng");
+        }
+        finally
+        {
+            _serverLock.Release();
+        }
+    }
+
+    private async Task StartControlServerLockedAsync()
+    {
+        var sessionHandler = new ControlSessionHandler(_currentPassword, AskPermissionAsync);
+        var server = new HostServer(_transportFactory!, sessionHandler);
+        var processService = new ProcessService();
+        var screenshotService = new ScreenshotService();
+        var powerService = new PowerService();
+        server.LogMessage += AppendLog;
+        server.ConnectionError += ex => AppendLog($"Lỗi kết nối: {ex.Message}");
+        powerService.LogMessage += AppendLog;
+        server.SessionAuthenticated += OnSessionAuthenticated;
+        server.SessionEnded += OnSessionEnded;
+
+        // US12 (TV2): báo độ phân giải vật lý ngay sau AUTH_OK và thực thi gói chuột bằng SendInput.
+        server.ScreenInfoProvider = MouseCommandHandler.CreateScreenInfo;
+        server.MessageResponseHandler = async (controller, message, cancellationToken) =>
+        {
+            ProtocolMessage? response = await processService
+                .HandleAsync(controller, message, cancellationToken)
+                .ConfigureAwait(false);
+            response ??= await screenshotService
+                .HandleAsync(controller, message, cancellationToken)
+                .ConfigureAwait(false);
+            return response ?? await powerService
+                .HandleAsync(controller, message, cancellationToken)
+                .ConfigureAwait(false);
+        };
+        server.MessageHandler = (_, message, _) =>
+        {
+            if (MouseCommandHandler.IsMouseMessage(message.Type))
+            {
+                _mouseHandler.Handle(message);
+            }
+
+            return Task.CompletedTask;
+        };
+        await server.StartAsync();
+        _hostServer = server;
+    }
+
+    /// <summary>Dừng rồi mở lại kênh 5000 — dùng khi đổi mật khẩu hoặc chủ máy bấm Ngắt kết nối.</summary>
+    private async Task RestartControlServerAsync()
+    {
+        await _serverLock.WaitAsync();
+        try
+        {
+            if (_hostServer is not null)
+            {
+                await _hostServer.DisposeAsync();
+                _hostServer = null;
+            }
+
+            if (_videoServer is not null)
+            {
+                await StartControlServerLockedAsync();
+            }
+        }
+        catch (System.Net.Sockets.SocketException ex)
+        {
+            AppendLog($"Không mở lại được cổng 5000: {ex.Message}");
+        }
+        finally
+        {
+            _serverLock.Release();
+        }
+    }
+
+    private async Task StopServersAsync()
+    {
+        await _serverLock.WaitAsync();
+        try
+        {
+            if (_hostServer is not null)
+            {
+                await _hostServer.DisposeAsync();
+                _hostServer = null;
+            }
+
+            if (_videoServer is not null)
+            {
+                await _videoServer.DisposeAsync();
+                _videoServer = null;
+            }
+
+            if (_fileServer is not null)
+            {
+                await _fileServer.DisposeAsync();
+                _fileServer = null;
+            }
+        }
+        finally
+        {
+            _serverLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// US05: hộp thoại Cho phép / Từ chối có đếm ngược 30 giây. Từ chối, đóng hộp thoại,
+    /// hết giờ hoặc bị hủy (Controller ngắt / Host dừng) đều trả <c>false</c> → Host gửi <c>REJECTED</c>.
+    /// </summary>
+    private async Task<bool> AskPermissionAsync(IPEndPoint controller, CancellationToken cancellationToken)
+    {
+        using var request = new PermissionRequest(PermissionRequest.DefaultTimeout, cancellationToken);
+
+        PermissionOutcome outcome = await await Dispatcher.InvokeAsync(async () =>
+        {
+            AppendLog($"Controller {controller.Address} yêu cầu kết nối, đang chờ chủ máy cho phép (tối đa 30 giây)...");
+            var dialog = new PermissionPromptDialog(request, controller.Address.ToString());
+            if (IsLoaded)
+            {
+                dialog.Owner = this;
+            }
+
+            dialog.Show();
+            dialog.Activate();
+
+            PermissionOutcome result = await request.Outcome;
+            dialog.Close();
+            return result;
+        });
+
+        AppendLog(outcome switch
+        {
+            PermissionOutcome.Allowed => "Chủ máy đã cho phép.",
+            PermissionOutcome.Denied => "Chủ máy đã từ chối.",
+            PermissionOutcome.TimedOut => "Quá 30 giây không phản hồi, tự động từ chối.",
+            _ => "Yêu cầu kết nối đã bị hủy (Controller ngắt kết nối)."
+        });
+
+        return outcome == PermissionOutcome.Allowed;
+    }
+
+    private async Task<bool> AskFileTransferPermissionAsync(
+        IPEndPoint controller,
+        FileTransferOffer offer,
+        CancellationToken cancellationToken)
+    {
+        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        FileOfferPromptDialog? dialog = null;
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                decision.TrySetResult(false);
+                return;
+            }
+
+            AppendLog($"Controller {controller.Address} yêu cầu gửi {offer.FileName} ({offer.Length} byte).");
+            dialog = new FileOfferPromptDialog(controller, offer) { Owner = this };
+            dialog.DecisionMade += allowed => decision.TrySetResult(allowed);
+            dialog.Closed += (_, _) => decision.TrySetResult(false);
+            dialog.Show();
+        });
+
+        using CancellationTokenRegistration registration = cancellationToken.Register(() =>
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (dialog?.IsVisible == true)
+                {
+                    dialog.Close();
+                }
+
+                decision.TrySetResult(false);
+            })));
+
+        return await decision.Task.ConfigureAwait(false);
+    }
+
+    private void OnSessionAuthenticated(IPEndPoint controller, string sessionToken)
+    {
+        _videoServer?.SetSessionToken(sessionToken);
+        _fileServer?.SetSessionToken(sessionToken);
+        Dispatcher.InvokeAsync(() =>
+            UpdateConnectionStatus(isConnected: true, statusText: $"Đang được điều khiển bởi {controller.Address}"));
+    }
+
+    private void OnSessionEnded(IPEndPoint controller)
+    {
+        _videoServer?.SetSessionToken(null);
+        _fileServer?.SetSessionToken(null);
+        AppendLog($"Phiên với {controller.Address} đã kết thúc.");
+        Dispatcher.InvokeAsync(() => UpdateConnectionStatus(isConnected: false, statusText: "Đang chờ kết nối"));
+    }
+
+    private void InitializeHostSession()
+    {
+        string lanIp = GetLocalLanIPv4();
+        IpAddressText.Text = lanIp;
+
+        RegeneratePassword(logChange: false);
+        SharedFolderText.Text = _sharedFolder;
+        UpdateConnectionStatus(isConnected: false, statusText: "Đang chờ kết nối");
+
+        AppendLog($"Khởi tạo chế độ Host trên IP {lanIp}:5000");
+        if (_fingerprint.Length > 0)
+        {
+            FingerprintText.Text = _fingerprint;
+            FingerprintText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E40AF"));
+            AppendLog("TLS 1.2/1.3 đã bật cho cổng 5000/5001. Hãy đọc vân tay SHA-256 cho người điều khiển đối chiếu.");
+        }
+        else
+        {
+            FingerprintText.Text = _startupError ?? "Chưa có chứng chỉ TLS";
+            FingerprintText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#B91C1C"));
+        }
+        AppendLog("Đang chờ Controller kết nối...");
+    }
+
+    private void RegeneratePassword(bool logChange)
+    {
+        _currentPassword = PasswordHelper.GeneratePassword();
+        PasswordText.Text = _currentPassword;
+
+        if (logChange)
+        {
+            AppendLog("Đã tạo mật khẩu phiên mới.");
+        }
+    }
+
+    public void UpdateConnectionStatus(bool isConnected, string statusText)
+    {
+        _isConnected = isConnected;
+        StatusPillText.Text = statusText;
+
+        if (isConnected)
+        {
+            StatusPillBorder.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DCFCE7"));
+            StatusPillDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#15803D"));
+            StatusPillText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#166534"));
+        }
+        else
+        {
+            StatusPillBorder.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FEF3C7"));
+            StatusPillDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#D97706"));
+            StatusPillText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#92400E"));
+        }
+    }
+
+    public void AppendLog(string message)
+    {
+        string entry = $"[{DateTime.Now:HH:mm:ss}] {message}";
+        if (Dispatcher.CheckAccess())
+        {
+            _logs.Add(entry);
+            LogCountText.Text = $"{_logs.Count} sự kiện";
+            SessionLogList.ScrollIntoView(entry);
+        }
+        else
+        {
+            Dispatcher.InvokeAsync(() =>
+            {
+                _logs.Add(entry);
+                LogCountText.Text = $"{_logs.Count} sự kiện";
+                SessionLogList.ScrollIntoView(entry);
+            });
+        }
+    }
+
+    private static string GetLocalLanIPv4()
+    {
+        try
+        {
+            foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up)
+                {
+                    continue;
+                }
+
+                if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+                {
+                    continue;
+                }
+
+                string desc = $"{ni.Name} {ni.Description}".ToLowerInvariant();
+                if (VirtualAdapterKeywords.Any(desc.Contains))
+                {
+                    continue;
+                }
+
+                foreach (UnicastIPAddressInformation ip in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ip.Address.AddressFamily != AddressFamily.InterNetwork)
+                    {
+                        continue;
+                    }
+
+                    if (IPAddress.IsLoopback(ip.Address))
+                    {
+                        continue;
+                    }
+
+                    byte[] bytes = ip.Address.GetAddressBytes();
+                    if (bytes[0] == 169 && bytes[1] == 254)
+                    {
+                        continue;
+                    }
+
+                    return ip.Address.ToString();
+                }
+            }
+        }
+        catch
+        {
+            // Fallback to loopback if network enumeration fails.
+        }
+
+        return IPAddress.Loopback.ToString();
+    }
+
+    private void OnCopyIpClick(object sender, RoutedEventArgs e)
+    {
+        Clipboard.SetText(IpAddressText.Text);
+        AppendLog($"Đã sao chép IP: {IpAddressText.Text}");
+    }
+
+    private void OnCopyFingerprintClick(object sender, RoutedEventArgs e)
+    {
+        if (_fingerprint.Length == 0)
+        {
+            return;
+        }
+
+        Clipboard.SetText(_fingerprint);
+        AppendLog("Đã sao chép vân tay SHA-256.");
+    }
+
+    private void OnCopyPasswordClick(object sender, RoutedEventArgs e)
+    {
+        Clipboard.SetText(_currentPassword);
+        AppendLog("Đã sao chép mật khẩu phiên.");
+    }
+
+    private async void OnChangePasswordClick(object sender, RoutedEventArgs e)
+    {
+        RegeneratePassword(logChange: true);
+        // Mật khẩu nằm trong ControlSessionHandler nên phải mở lại kênh 5000 để áp dụng (phiên đang chạy sẽ bị ngắt).
+        await RestartControlServerAsync();
+    }
+
+    private void OnSelectSharedFolderClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Chọn thư mục chia sẻ cho phiên Host",
+            InitialDirectory = Directory.Exists(_sharedFolder) ? _sharedFolder : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+        };
+
+        if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
+        {
+            _sharedFolder = dialog.FolderName;
+            SharedFolderText.Text = _sharedFolder;
+            AppendLog($"Đã đổi thư mục chia sẻ: {_sharedFolder}");
+        }
+    }
+
+    private async void OnDisconnectClick(object sender, RoutedEventArgs e)
+    {
+        if (_isConnected)
+        {
+            UpdateConnectionStatus(isConnected: false, statusText: "Đã ngắt kết nối");
+            AppendLog("Chủ máy đã ngắt kết nối phiên hiện tại.");
+            _videoServer?.SetSessionToken(null);
+            await RestartControlServerAsync();
+        }
+        else
+        {
+            Close();
+        }
+    }
+}

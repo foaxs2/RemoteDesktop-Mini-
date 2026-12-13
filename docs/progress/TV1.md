@@ -8,14 +8,72 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US02` (Tầng giao thức nhị phân lõi `RemoteDesktop.Core/Protocol` + bộ xUnit test)
-* **Nhánh Git hiện tại:** `feature/US02-protocol`
-* **Trạng thái Build / Test:** `dotnet build --configuration Release` (0 Warning, 0 Error) · `dotnet test --configuration Release` (`18/18 passed`)
-* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US02-protocol` → `develop` để khóa cứng public contract `RemoteDesktop.Core/Protocol` và mở khóa cho TV4 triển khai `US03`/`US04`; sau đó chờ `US04` + `US06` để TV1 triển khai `US05` (hộp thoại Cho phép/Từ chối timeout 30s trên Host).
+* **US đang làm / vừa xong:** Vừa hoàn thành `US21` (NoDelay=true kênh 5000, drop khung cũ Host/Controller, bỏ qua khung không đổi bằng pixel sampling, hiển thị `FPS` / `KB/s` / `Ping` trên StatusBar) — chờ test tay đo số liệu & tạo PR vào `develop`
+* **Nhánh Git hiện tại:** `feature/US21-perf`
+* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln -c Release` (0 Warning, 0 Error) · `dotnet test -c Release` (207/207 passed; US21 19/19)
+* **Bước tiếp theo khi mở phiên mới:** Chạy kiểm thử thủ công 2 máy (hoặc LAN/localhost) xác nhận StatusBar (`FPS`, `KB/s`, `Ping`) và băng thông giảm về `0.0 KB/s` khi Host đứng yên, tạo PR vào `develop`; sau đó sang `US15` / `US30` / `US32`.
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US21 — Tối ưu độ trễ, bỏ khung cũ, bỏ qua khung không đổi và StatusBar hiệu năng
+
+* **Ngày:** `2026-12-13`
+* **US / Nhánh:** `US21` (`feature/US21-perf`)
+* **Đã hoàn thành:**
+  * **Kênh điều khiển `5000` (`NoDelay = true`):** Kiểm tra xác nhận `TcpTransportFactory`, `TlsTransportFactory`, `HostServer` (`client.NoDelay = true`) và `ControllerClient` (`noDelay: true`) đều tắt Nagle cho toàn bộ socket kênh `5000`; giữ nguyên chữ ký public đã khóa của `MessageType`, `ProtocolMessage`, `MessageIO`, `ITransportFactory`.
+  * `src/RemoteDesktop.Core/Transport/LatestFrameSlot.cs` (mới): lớp tiện ích generic thread-safe bọc `Channel.CreateBounded<T>(1)` với `BoundedChannelFullMode.DropOldest`, tự động gọi `Dispose()` cho tài nguyên `IDisposable` bị bỏ qua hoặc còn sót khi đóng slot.
+  * `src/RemoteDesktop.Host/Capture/FrameChangeDetector.cs` (mới): phát hiện thay đổi khung hình phía Host bằng kỹ thuật pixel sampling bước nhảy cố định (`DefaultSampleStep = 16`) qua `Bitmap.LockBits` + copy từng dòng lấy mẫu vào buffer dùng lại / `ReadOnlySpan<byte>` (không dùng `Bitmap.GetPixel()`). Khung đầu tiên, đổi độ phân giải hoặc đổi format luôn trả `true`; tách biệt hoàn toàn để không xung đột `US27` (`DirtyRectEncoder` / `FRAME_PART`).
+  * `src/RemoteDesktop.Host/Capture/ScreenCaptureService.cs` & `src/RemoteDesktop.Host/Capture/VideoStreamServer.cs` (sửa): tách `CaptureScreen()` trả `Bitmap`; `VideoStreamServer` tách luồng chụp + kiểm tra `FrameChangeDetector` khỏi luồng nén JPEG + gửi mạng qua `LatestFrameSlot`. Khi màn hình đứng yên → bỏ qua nén JPEG và không gửi `FRAME`; khi mạng chậm hơn chụp → drop khung cũ và `Dispose()` ngay `Bitmap` bị bỏ qua. Bổ sung factory nội bộ `CreateWithBitmapSource` phục vụ test không cần desktop thật.
+  * `src/RemoteDesktop.Controller/Rendering/StreamMetricsTracker.cs` (mới) & `src/RemoteDesktop.Controller/Rendering/FrameReceiver.cs` (sửa): tách luồng đọc socket khỏi luồng giải mã JPEG bằng `LatestFrameSlot<byte[]>` (drop khung trung gian chưa giải mã); `StreamMetricsTracker` tính `FPS` và `KB/s` (`bytes / 1024.0`) theo cửa sổ trượt 1 giây dùng `TimeProvider`, tự giảm về `0` / `0.0 KB/s` khi Host đứng yên (cập nhật định kỳ 500 ms qua `PeriodicTimer` và sự kiện `MetricsUpdated`).
+  * `src/RemoteDesktop.App/Views/ControllerWindow.xaml(.cs)` (**file của TV3**, sửa tối thiểu): thêm `BandwidthText` (`-- KB/s`) vào StatusBar, nối `_uiFrameSlot` (`LatestFrameSlot<BitmapSource>`) và `MetricsUpdated` qua `Dispatcher.InvokeAsync` để hiển thị rõ `FPS`, `KB/s` và `Ping (ms)`.
+  * `src/RemoteDesktop.Tests/PerformanceOptimizationTests.cs` (mới, 19 test cases): kiểm thử `FrameChangeDetector`, `LatestFrameSlot` (ghi 10 đọc khung 10, `Dispose` 9 khung cũ + khung sót), `StreamMetricsTracker` (với `ManualTimeProvider`, bao gồm tự về `0` và thread-safety), `NoDelay = true` (TCP & TLS loopback qua `HostServer`/`ControllerClient`), và tích hợp `VideoStreamServer` / `FrameReceiver` (skip khung tĩnh, drop + dispose `Bitmap` khi mạng chậm, drop khung trung gian khi decoder chậm, metrics về `0` khi idle).
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (207/207 passed; US21 19/19).
+* **Cần thành viên tự kiểm tra (Manual, 2 máy):**
+  1. Chạy Host + Controller qua LAN/localhost, giữ nguyên màn hình Host 2–3 giây → quan sát StatusBar phía Controller tự giảm về `FPS: 0 | 0.0 KB/s` (Ping vẫn cập nhật bình thường).
+  2. Di chuyển cửa sổ, gõ chữ hoặc cuộn trang trên Host → `FPS` và `KB/s` tăng ngay lập tức, thao tác chuột/phím phản hồi mượt (không trễ dồn hàng đợi).
+  3. Chạy liên tục 5–10 phút và theo dõi Task Manager (RAM/Handles) để xác nhận không tăng bộ nhớ/GDI handle bất thường.
+* **Ghi chú / Việc còn dở:** Chưa đụng `FRAME_PART`/`DirtyRectEncoder` (`US27`, Sprint 3 của TV2). Chờ người dùng tự chạy kiểm thử thực tế trên app WPF và mở PR vào `develop`.
+
+---
+
+### US14 — Mã hóa TLS 1.2/1.3 & xác nhận vân tay SHA-256 (TOFU)
+
+* **Ngày:** `2026-12-12`
+* **US / Nhánh:** `US14` (`feature/US14-tls`)
+* **Đã hoàn thành:**
+  * `src/RemoteDesktop.Core/Security/SelfSignedCertGenerator.cs` (mới): chứng chỉ tự ký RSA-2048, hiệu lực 1 năm, EKU Server Authentication; `LoadOrCreate(path?)` nạp/sinh/ghi nguyên tử `%LocalAppData%\RemoteDesktopMini\host_cert.pfx` (PFX hỏng hoặc còn < 7 ngày thì sinh lại; nạp lại từ PFX để dùng được với `SslStream`); `GetSha256Fingerprint` → `3F:8A:...` (64 hex + 31 dấu `:`).
+  * `src/RemoteDesktop.Core/Security/KnownHostsStore.cs` (mới): `known_hosts.json` (`IP → vân tay + thời gian`), `Check` (`Unknown/Trusted/Mismatch`), `Trust`, `Remove`, an toàn luồng, ghi nguyên tử, đường dẫn tùy chỉnh.
+  * `src/RemoteDesktop.Core/Transport/TlsTransportFactory.cs` + `TlsTrustModels.cs` (mới): triển khai `ITransportFactory` (không đổi chữ ký public của Core). Host: `AuthenticateAsServerAsync` (`Tls12|Tls13`, timeout bắt tay 10s, lỗi quy về `IOException` để `HostServer`/`VideoStreamServer` xử lý như mất kết nối). Controller: `AuthenticateAsClientAsync` + TOFU — đã biết & khớp → chấp nhận (kênh 5001/5002 không hỏi lại); vân tay đổi → **từ chối ngay trong bắt tay**, gọi `mismatchNotifier`, ném `TlsTrustException(FingerprintMismatch)` chứa vân tay cũ/mới, không ghi đè; chưa biết → hỏi qua callback sau bắt tay nhưng trước mọi gói ứng dụng (`AUTH`); Hủy/không có callback → đóng kết nối (`UserRejected`). `TlsTrustException` kế thừa `InvalidOperationException` nên `ControllerWindow` hiện có hiển thị được thông báo.
+  * `src/RemoteDesktop.App/Views/TlsFingerprintDialog.xaml(.cs)` (mới): 2 chế độ — TOFU lần đầu (IP + vân tay, nút *Tin cậy & Kết nối* / *Hủy*) và cảnh báo đỏ MITM (vân tay đã lưu vs mới nhận, nút *Đóng (Khuyên dùng)* mặc định, nút phụ *Xóa vân tay cũ của IP này* có bước xác nhận). Theo `DESIGN_TOKENS.md`.
+  * `src/RemoteDesktop.App/Views/HostWindow.xaml(.cs)` (**file của TV3**, sửa gọn): nạp/sinh chứng chỉ, hoán `TcpTransportFactory` → `TlsTransportFactory` cho `HostServer` + `VideoStreamServer`, hiển thị vân tay SHA-256 + nút *Sao chép*; nếu không có chứng chỉ thì **không mở cổng** (không hạ xuống TCP thuần).
+  * `src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs` (**file của TV3**, sửa gọn): luồng khởi tạo `ControllerClient`/`FrameReceiver` dùng `TlsTransportFactory` + `KnownHostsStore`, mở `TlsFingerprintDialog` qua `Dispatcher.InvokeAsync`; nhãn trạng thái `TCP` → `TLS`. `ConnectWindow` không cần sửa (chỉ chuyển IP/mật khẩu sang `ControllerWindow`, nơi khởi tạo transport).
+  * `src/RemoteDesktop.Tests/TlsAndCertTests.cs` (mới, 11 test): sinh/nạp lại PFX (RSA-2048, ~1 năm, EKU), PFX hỏng, định dạng vân tay, chu trình `Unknown → Trust → Trusted → Mismatch → Remove → Unknown`, ghi đồng thời, TLS 1.2/1.3 thật qua loopback + `MessageIO`, kết nối thứ 2 không hỏi lại, từ chối TOFU (không lưu, server không nhận gói nào), không callback → từ chối, đổi chứng chỉ (MITM) bị chặn ở handshake trước `AUTH` và không bị ghi đè, server không có TLS → `HandshakeFailed`. Mọi `.pfx`/`known_hosts.json` nằm trong `Path.GetTempPath()` và được xóa ở `Dispose()`.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (188/188 passed; US14 11/11).
+* **Cần thành viên tự kiểm tra (Manual, 2 máy):**
+  1. Mở Host: thấy vân tay SHA-256 trong thẻ *Vân tay chứng chỉ TLS*. Controller kết nối lần đầu → hộp thoại TOFU; đối chiếu vân tay với Host rồi *Tin cậy & Kết nối* → vào phiên và thấy màn hình (kênh 5001 không hỏi lại).
+  2. Ngắt rồi kết nối lại → không hỏi lại. Xóa `%LocalAppData%\RemoteDesktopMini\host_cert.pfx` trên Host rồi mở lại Host → Controller phải hiện **cảnh báo đỏ MITM** và không gửi mật khẩu; thử nút *Xóa vân tay cũ* rồi kết nối lại.
+  3. Wireshark (lọc `tcp.port in {5000 5001 5002}`): thấy `Client Hello/Server Hello` TLS 1.2/1.3, payload là `Application Data` mã hóa (không đọc được `AUTH`/JPEG).
+* **Ghi chú / Việc còn dở:** `host_cert.pfx` lưu không mật khẩu trong thư mục profile người dùng (bảo vệ bằng quyền hệ điều hành). Kênh 5002 (US23, TV4) chỉ cần dùng `TlsTransportFactory` đã có. Các `TcpTransportFactory` còn lại chỉ nằm trong test cũ. Chưa thực hiện kiểm thử thủ công hai máy và Wireshark.
+
+---
+
+### US05 — Hộp thoại Cho phép / Từ chối (timeout 30s)
+
+* **Ngày:** `2026-12-11`
+* **US / Nhánh:** `US05` (`feature/US05-permission-dialog`)
+* **Đã hoàn thành:**
+  * `src/RemoteDesktop.Host/Server/PermissionRequest.cs` (mới): `TaskCompletionSource` + timeout 30s + hủy ngoài; kết quả `Allowed/Denied/TimedOut/Cancelled`, chỉ kết quả đầu tiên có hiệu lực; không phụ thuộc WPF nên test được.
+  * `src/RemoteDesktop.App/Views/PermissionPromptDialog.xaml(.cs)` (mới): hộp thoại 384px theo `DESIGN_TOKENS.md` (Topmost), đếm ngược `Tự động từ chối sau Ns` + thanh tiến độ, nút Cho phép (xanh) / Từ chối (đỏ, mặc định); Alt+F4 = Từ chối.
+  * `src/RemoteDesktop.App/Views/HostWindow.xaml.cs` (**file của TV3**, chỉ sửa `AskPermissionAsync`): thay `MessageBox` bằng hộp thoại mới; hết giờ / từ chối / Controller ngắt đều trả `false` → `ControlSessionHandler` gửi `REJECTED`; ghi log từng trường hợp. Không đụng `ControlSessionHandler`/`HostServer`.
+  * `src/RemoteDesktop.Tests/PermissionRequestTests.cs` (mới, 9 test).
+* **Kết quả kiểm thử tự động:** build 0 Warning/0 Error · test `156/156 passed`.
+* **Cần thành viên tự kiểm tra (Manual, 2 máy):**
+  1. Cho phép trước 30s → Controller vào phiên, thấy màn hình.
+  2. Từ chối → Controller báo bị từ chối; Nhật ký Host ghi "đã từ chối".
+  3. Không bấm gì 30s → hộp thoại tự đóng, Controller báo bị từ chối.
+* **Ghi chú / Việc còn dở:** Đang chờ test tay. Không giới hạn 1 phiên (`BUSY`) — thuộc `US15`.
 
 ### US02 — Tầng giao thức nhị phân lõi (`RemoteDesktop.Core/Protocol`)
 

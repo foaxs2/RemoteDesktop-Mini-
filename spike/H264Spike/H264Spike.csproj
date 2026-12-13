@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    US22 — Spike H.264 (tối đa 8 giờ). Công cụ console ĐỘC LẬP, KHÔNG nằm trong RemoteDesktopMini.sln
+    để không ảnh hưởng build/test/CI của sản phẩm. Cách chạy xem docs/SPIKE-H264.md (mục 3).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>RemoteDesktop.Spike.H264</RootNamespace>
+  </PropertyGroup>
+
+</Project>
