@@ -158,6 +158,18 @@ public partial class HostWindow : Window
             {
                 _mouseHandler.Handle(message);
             }
+            else if (message.Type == MessageType.SetQuality)
+            {
+                // US27 (TV2): đổi chất lượng / scale / FPS của kênh hình từ khung kế tiếp.
+                if (StreamQuality.TryParse(message, out StreamQuality quality))
+                {
+                    _videoServer?.SetQuality(quality);
+                }
+                else
+                {
+                    AppendLog("Bỏ qua gói SET_QUALITY sai định dạng.");
+                }
+            }
 
             return Task.CompletedTask;
         };

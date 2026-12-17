@@ -8,14 +8,42 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** `US22` đợt 1 đã đo trên 1 máy (H.264 20–30 FPS, CPU ~3–6%, ~256 KB/s ≈ ít hơn MJPEG 7–9 lần) + sửa 2 lỗi công cụ spike — **còn đo độ trễ, tình huống B/C và 2 máy** để chốt Go/No-go; `US12` nối dây đã merge (PR #13), `US09` nối dây (PR #12), `US12` lõi (PR #11), `US09` lõi (PR #10), `US08` (PR #8) — `US09` + `US12` chờ test tay 2 máy
-* **Nhánh Git hiện tại:** `feature/US22-spike-fixes` (tách từ `develop` @ `8e75eb2`)
-* **Trạng thái Build / Test:** Solution `dotnet build -c Release` 0 Error · `dotnet test -c Release` 132/132 passed · Spike `dotnet build spike/H264Spike -c Release` 0 Error
-* **Bước tiếp theo khi mở phiên mới:** (1) Test tay `US09` + `US12` trên 2 máy, đạt thì chuyển `Done` trên Google Sheets. (2) Đo đợt 2 của spike (độ trễ, gõ chữ, phát video, 2 máy) theo `docs/SPIKE-H264.md` mục 3, điền mục 4.2b, chốt Go/No-go mục 6 (spike đã dùng ~2/8 giờ); nhóm quyết định tiêu chí 5 (+≈ 202 MB, GPL) và 6 (đóng gói vào giao thức). (3) `US27` chờ `US21` (TV1); `US28` chờ `US22` + `US27`.
+* **US đang làm / vừa xong:** `US27` dirty rect + `SET_QUALITY` 3 mức xong code + test tự động — **chờ test tay 2 máy**; `US22` đợt 1 đã đo 1 máy (PR #15), còn đợt 2; `US12`/`US09` nối dây đã merge (PR #13/#12) — chờ test tay 2 máy; `US08` (PR #8)
+* **Nhánh Git hiện tại:** `feature/US27-dirty-rect` (tách từ `develop` @ `571a512`, đã có `US21` của TV1)
+* **Trạng thái Build / Test:** `dotnet build -c Release` 0 Error · `dotnet test -c Release` 242/242 passed
+* **Bước tiếp theo khi mở phiên mới:** (1) Test tay `US09` + `US12` + `US27` trên 2 máy, đạt thì chuyển `Done` trên Google Sheets. (2) Đo đợt 2 spike `US22`, chốt Go/No-go. (3) `US28` (chờ `US22` Go/No-go).
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US27 — Dirty rect (`FRAME_PART`) + `SET_QUALITY` 3 mức
+
+* **Ngày:** `2026-12-17`
+* **US / Nhánh:** `US27` (`feature/US27-dirty-rect`) — phụ thuộc `US21` (TV1, PR #24) đã merge
+* **Đã hoàn thành (file của TV2):**
+  * `src/RemoteDesktop.Host/Capture/DirtyRectEncoder.cs` (mới): scale khung theo chất lượng hiện tại, chia lưới ô `64×64` (tùy chọn `128×128`), so sánh **với khung đã gửi** (không phải khung vừa chụp → khung bị bỏ ở hàng đợi US21 không làm mất thay đổi), gộp ô đổi liền kề (ngang rồi dọc) thành hình chữ nhật, mỗi vùng gửi 1 `FRAME_PART` = 16 byte `x,y,w,h` Int32 Big-Endian + JPEG. Gửi full `FRAME` khi: khung đầu, đổi kích thước, bị yêu cầu, hoặc vùng đổi ≥ 50% diện tích.
+  * `src/RemoteDesktop.Host/Capture/StreamQuality.cs` (mới): đọc/kiểm tra `SET_QUALITY|quality|scale|fps` (InvariantCulture, quality/scale ∈ (0, 1], FPS 1..30).
+  * `src/RemoteDesktop.Host/Capture/ScreenCaptureService.cs`: tách `ScaleTo(...)` và `EncodeJpegOnly(...)` dùng chung (hành vi `EncodeScaledJpeg` giữ nguyên).
+  * `src/RemoteDesktop.Controller/Rendering/DirtyRectCompositor.cs` (mới): `FRAME` thay toàn ảnh; `FRAME_PART` kiểm tra header (không âm, nằm trong khung, JPEG đúng kích thước) rồi vẽ đè lên buffer BGR32 và xuất `BitmapSource` đã Freeze. Dùng buffer thay cho `WriteableBitmap` để chạy được trên luồng giải mã (WriteableBitmap gắn với UI thread) và kiểm thử được.
+  * `src/RemoteDesktop.Controller/Rendering/FrameUpdateQueue.cs` (mới, internal): hàng đợi giữ thứ tự `FRAME_PART`; `FRAME` mới xóa các cập nhật cũ đang chờ (giữ tinh thần US21); dồn quá 512 ô thì bỏ ô tới full `FRAME` kế tiếp.
+  * `src/RemoteDesktop.Controller/Rendering/StreamQualityPreset.cs` (mới): Thấp (0.4, 0.5, 8) · Vừa (0.6, 0.7, 12) · Cao (0.8, 1.0, 15) đúng backlog.
+  * `src/RemoteDesktop.Tests/DirtyRectTests.cs` (mới, 26 test): lưới ô (không đổi / 1 điểm / gộp 2×2 / ô mép bị cắt / ô 128), encoder (full → rỗng → FRAME_PART; đổi lớn, ép full, đổi scale → full), **kéo cửa sổ nhỏ 20 khung 1920×1080: full 1454 KB → dirty rect 170 KB, giảm 88%** (tiêu chí ≥ 50%), header Big-Endian, compositor (vẽ đè, từ chối ô sai / tràn mép / sai kích thước / JPEG hỏng / chưa có nền, full FRAME thay ảnh ghép), preset khớp parser Host, 10 payload `SET_QUALITY` sai; đầu-cuối: ô vuông di chuyển → 11 `FRAME_PART`, chỗ cũ trở lại nền (không vệt); `SET_QUALITY` Thấp khi màn hình đứng yên → khung kế tiếp 320×180, 8 FPS; full FRAME định kỳ sau FRAME_PART rồi đứng yên không gửi thêm.
+* **Sửa file thuộc vùng/US của thành viên khác** (được TV2 cho phép):
+
+  | File | Chủ / US | Nội dung sửa |
+  | :--- | :-: | :--- |
+  | `src/RemoteDesktop.Host/Capture/VideoStreamServer.cs` | TV2, đã được TV1 sửa ở US21 | Giữ nguyên phần US21 (2 luồng chụp/gửi, `LatestFrameSlot`, `FrameChangeDetector`). Thêm `SetQuality`/`Quality` (FPS đọc lại mỗi vòng), luồng gửi dùng `DirtyRectEncoder` (mỗi kết nối 1 encoder), full `FRAME` mỗi 5 s khi đã gửi `FRAME_PART` — kể cả khi màn hình đã đứng yên — và ngay sau `SET_QUALITY`; bộ đếm `FullFramesSent`/`FramePartsSent`. Nguồn JPEG có sẵn (test cũ) vẫn gửi `FRAME` như trước. |
+  | `src/RemoteDesktop.Controller/Rendering/FrameReceiver.cs` | TV2, đã được TV1 sửa ở US21 | Nhận `FRAME_PART` (trước đây bỏ qua); thay `LatestFrameSlot<byte[]>` bằng `FrameUpdateQueue` + `DirtyRectCompositor`; thêm `FramePartsReceived`; số liệu FPS/KB/s của US21 giữ nguyên (KB/s tính cả `FRAME_PART`). |
+  | `src/RemoteDesktop.App/Views/HostWindow.xaml.cs` | TV3 (US06) | `MessageHandler` nhận `SET_QUALITY` → `VideoStreamServer.SetQuality`; payload sai ghi Nhật ký phiên. |
+  | `src/RemoteDesktop.App/Views/ControllerWindow.xaml` + `.xaml.cs` | TV3 (US07) | ComboBox Chất lượng có `SelectionChanged` gửi `SET_QUALITY`; gửi mức đang chọn ngay sau `AUTH_OK`; nhãn "Cao (85%)" → "Cao (80%)" cho đúng backlog; StatusBar hiện `Vừa · JPEG 60% · 70% · 12 FPS`. |
+
+* **Kết quả kiểm thử tự động:** `dotnet build` (0 Error, 0 Warning) · `dotnet test` (`242/242 passed`, chạy 3 lần liên tiếp đều xanh). 2 lỗi build trong quá trình làm: thiếu dấu cách trong XAML và trùng tên kiểu `System.Drawing`/`System.Windows.Media` trong test — đã sửa (2 lần).
+* **Cần thành viên tự kiểm tra (Manual, 2 máy):**
+  1. Kết nối như US09; kéo một cửa sổ nhỏ (Notepad) qua lại trên Host 10 s, ghi KB/s trên StatusBar Controller; so với bảng số liệu US21 (thêm cột "Dirty Rect" vào báo cáo) — mong đợi giảm ≥ 50%.
+  2. Đổi Chất lượng Thấp / Vừa / Cao: thấy rõ thay đổi độ nét, độ phân giải và KB/s; Nhật ký phiên của Host ghi "áp dụng chất lượng mới".
+  3. Kéo cửa sổ nhanh rồi dừng: sau tối đa 5 s không còn vệt ảnh cũ.
+* **Ghi chú / Việc còn dở (nếu có):** Ô ở mép JPEG có thể lệch màu rất nhẹ so với ô bên cạnh cho tới full `FRAME` kế tiếp (≤ 5 s). `CHAT`/bàn phím không liên quan.
 
 ### US22 (đợt 1) — Đo trên 1 máy + sửa công cụ spike
 
