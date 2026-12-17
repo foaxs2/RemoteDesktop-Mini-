@@ -21,6 +21,8 @@ public sealed class FileChannelServer : IAsyncDisposable
     private readonly ITransportFactory _transportFactory;
     private readonly ReceivedFileStore _fileStore;
     private readonly Func<IPEndPoint, FileTransferOffer, CancellationToken, Task<bool>> _requestPermission;
+    private readonly Func<IPEndPoint, FileTransferOffer, CancellationToken, Task<bool>>? _requestDownloadPermission;
+    private readonly Func<string> _sharedRootProvider;
     private readonly ConcurrentDictionary<int, Task> _connections = new();
     private readonly object _tokenLock = new();
     private byte[]? _sessionToken;
@@ -35,11 +37,18 @@ public sealed class FileChannelServer : IAsyncDisposable
         Func<IPEndPoint, FileTransferOffer, CancellationToken, Task<bool>> requestPermission,
         ReceivedFileStore? fileStore = null,
         IPAddress? address = null,
-        int port = DefaultPort)
+        int port = DefaultPort,
+        Func<string>? sharedRootProvider = null,
+        Func<IPEndPoint, FileTransferOffer, CancellationToken, Task<bool>>? requestDownloadPermission = null)
     {
         _transportFactory = transportFactory ?? throw new ArgumentNullException(nameof(transportFactory));
         _requestPermission = requestPermission ?? throw new ArgumentNullException(nameof(requestPermission));
         _fileStore = fileStore ?? new ReceivedFileStore();
+        _sharedRootProvider = sharedRootProvider ?? (() => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            "RemoteDesktopMini",
+            "Shared"));
+        _requestDownloadPermission = requestDownloadPermission;
         ArgumentOutOfRangeException.ThrowIfLessThan(port, 0);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 65535);
         address ??= IPAddress.Any;
@@ -177,10 +186,30 @@ public sealed class FileChannelServer : IAsyncDisposable
                 using var sessionLifetime = CancellationTokenSource.CreateLinkedTokenSource(
                     shutdownToken, sessionToken);
                 CancellationToken transferToken = sessionLifetime.Token;
-                ProtocolMessage? offerMessage = await messageIO
+                ProtocolMessage? request = await messageIO
                     .ReadAsync(isAuthenticated: true, transferToken)
                     .ConfigureAwait(false);
-                if (offerMessage?.Type != MessageType.FileOffer)
+                if (request?.Type == MessageType.ListDir)
+                {
+                    await HandleListDirectoryAsync(messageIO, request.GetText(), transferToken)
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                if (request?.Type == MessageType.FileGet)
+                {
+                    await HandleFileGetAsync(messageIO, remote, request.GetText(), transferToken)
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                if (request?.Type == MessageType.FileCancel)
+                {
+                    Log($"Controller {remote.Address} đã hủy yêu cầu truyền tệp.");
+                    return;
+                }
+
+                if (request?.Type != MessageType.FileOffer)
                 {
                     await messageIO.WriteAsync(
                         ProtocolMessage.FromText(MessageType.FileReject, "Gói FILE_OFFER không hợp lệ."),
@@ -188,7 +217,7 @@ public sealed class FileChannelServer : IAsyncDisposable
                     return;
                 }
 
-                if (!TryParseOffer(offerMessage.GetText(), out FileTransferOffer? offer, out string error) ||
+                if (!TryParseOffer(request.GetText(), out FileTransferOffer? offer, out string error) ||
                     offer is null)
                 {
                     await messageIO.WriteAsync(
@@ -241,9 +270,13 @@ public sealed class FileChannelServer : IAsyncDisposable
             catch (OperationCanceledException) when (shutdownToken.IsCancellationRequested || sessionToken.IsCancellationRequested)
             {
             }
+            catch (OperationCanceledException ex)
+            {
+                Log($"Controller {remote.Address} đã hủy truyền tệp: {ex.Message}");
+            }
             catch (Exception ex) when (ex is IOException or SocketException or AuthenticationException
                                        or ProtocolException or InvalidDataException or UnauthorizedAccessException
-                                       or InvalidOperationException)
+                                       or InvalidOperationException or ArgumentException)
             {
                 if (messageIO is not null && transferAccepted)
                 {
@@ -292,6 +325,199 @@ public sealed class FileChannelServer : IAsyncDisposable
         }
     }
 
+    private async Task HandleListDirectoryAsync(
+        MessageIO messageIO,
+        string relativePath,
+        CancellationToken cancellationToken)
+    {
+        var validator = new SafePathValidator(_sharedRootProvider());
+        string directory = validator.GetExistingDirectory(relativePath);
+        var rows = new List<string>();
+        foreach (string entryPath in Directory.EnumerateFileSystemEntries(directory))
+        {
+            string name = Path.GetFileName(entryPath);
+            if (string.IsNullOrWhiteSpace(name) || name.Contains('\t') || name.Contains('\n') || name.Contains('\r'))
+            {
+                continue;
+            }
+
+            FileAttributes attributes = File.GetAttributes(entryPath);
+            bool isDirectory = (attributes & FileAttributes.Directory) != 0;
+            bool isReparsePoint = (attributes & FileAttributes.ReparsePoint) != 0;
+            long length = isDirectory || isReparsePoint ? 0 : new FileInfo(entryPath).Length;
+            long modified = isReparsePoint
+                ? 0
+                : new DateTimeOffset(isDirectory
+                    ? new DirectoryInfo(entryPath).LastWriteTimeUtc
+                    : new FileInfo(entryPath).LastWriteTimeUtc).ToUnixTimeMilliseconds();
+            rows.Add($"{name}\t{length.ToString(CultureInfo.InvariantCulture)}\t{modified.ToString(CultureInfo.InvariantCulture)}\t{(isDirectory ? "D" : "F")}");
+        }
+
+        string payload = string.Join('\n', rows);
+        if (Encoding.UTF8.GetByteCount(payload) > ProtocolLimits.Limit32MB)
+        {
+            throw new InvalidDataException("Danh sách thư mục vượt giới hạn giao thức.");
+        }
+
+        await messageIO.WriteAsync(
+            ProtocolMessage.FromText(MessageType.ListDirResult, payload),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task HandleFileGetAsync(
+        MessageIO messageIO,
+        IPEndPoint remote,
+        string relativePath,
+        CancellationToken cancellationToken)
+    {
+        if (_requestDownloadPermission is null)
+        {
+            await messageIO.WriteAsync(
+                ProtocolMessage.FromText(MessageType.FileReject, "Host chưa cấu hình xác nhận tải tệp."),
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var validator = new SafePathValidator(_sharedRootProvider());
+        string filePath = validator.GetExistingFile(relativePath);
+        var fileInfo = new FileInfo(filePath);
+        long length = fileInfo.Length;
+        if (length > MaxFileSizeBytes)
+        {
+            await messageIO.WriteAsync(
+                ProtocolMessage.FromText(MessageType.FileReject, "Tệp vượt giới hạn 500 MB."),
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        string fileName = ReceivedFileStore.SanitizeFileName(fileInfo.Name);
+        var permissionOffer = new FileTransferOffer(fileName, length, string.Empty);
+        if (!await _requestDownloadPermission(remote, permissionOffer, cancellationToken).ConfigureAwait(false))
+        {
+            await messageIO.WriteAsync(
+                ProtocolMessage.FromText(MessageType.FileReject, "Chủ máy đã từ chối gửi tệp."),
+                cancellationToken).ConfigureAwait(false);
+            Log($"Đã từ chối gửi {fileName} cho {remote.Address}.");
+            return;
+        }
+
+        filePath = validator.GetExistingFile(relativePath);
+        await using var input = new FileStream(
+            filePath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            bufferSize: ChunkSize,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (input.Length != length)
+        {
+            throw new IOException("Tệp nguồn đã thay đổi trước khi bắt đầu tải.");
+        }
+
+        byte[] hashBytes = await SHA256.HashDataAsync(input, cancellationToken).ConfigureAwait(false);
+        string hash = Convert.ToHexString(hashBytes);
+        input.Position = 0;
+        await messageIO.WriteAsync(
+            ProtocolMessage.FromText(
+                MessageType.FileOffer,
+                $"{fileName}|{length.ToString(CultureInfo.InvariantCulture)}|{hash}"),
+            cancellationToken).ConfigureAwait(false);
+
+        ProtocolMessage? acceptance = await messageIO.ReadAsync(true, cancellationToken).ConfigureAwait(false);
+        if (acceptance?.Type == MessageType.FileCancel)
+        {
+            Log($"Controller đã hủy tải {fileName} từ {remote.Address} trước khi truyền.");
+            return;
+        }
+
+        if (acceptance?.Type != MessageType.FileAccept)
+        {
+            throw new ProtocolException(ProtocolErrorCode.InvalidPayloadFormat, "Controller không chấp nhận tệp được yêu cầu.");
+        }
+
+        using var downloadLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task<ProtocolMessage?> controllerResponse = ReadDownloadResponseAsync(
+            messageIO, downloadLifetime, cancellationToken);
+        byte[] buffer = new byte[ChunkSize];
+        long sent = 0;
+        try
+        {
+            while (sent < length)
+            {
+                int count = await input.ReadAsync(
+                    buffer.AsMemory(0, (int)Math.Min(buffer.Length, length - sent)),
+                    downloadLifetime.Token).ConfigureAwait(false);
+                if (count == 0)
+                {
+                    throw new EndOfStreamException("Tệp nguồn bị rút ngắn trong khi tải.");
+                }
+
+                await messageIO.WriteAsync(
+                    new ProtocolMessage(MessageType.FileChunk, buffer.AsMemory(0, count).ToArray()),
+                    downloadLifetime.Token).ConfigureAwait(false);
+                sent += count;
+                if (controllerResponse.IsCompleted)
+                {
+                    ProtocolMessage? earlyResponse = await controllerResponse.ConfigureAwait(false);
+                    if (earlyResponse?.Type == MessageType.FileCancel)
+                    {
+                        Log($"Controller đã hủy tải {fileName} từ {remote.Address}.");
+                        return;
+                    }
+
+                    throw new ProtocolException(ProtocolErrorCode.InvalidPayloadFormat, "Phản hồi tải tệp đến quá sớm.");
+                }
+            }
+
+            await messageIO.WriteAsync(
+                ProtocolMessage.FromText(MessageType.FileDone, "OK"),
+                downloadLifetime.Token).ConfigureAwait(false);
+            ProtocolMessage? verification = await controllerResponse.ConfigureAwait(false);
+            if (verification?.Type == MessageType.FileCancel)
+            {
+                Log($"Controller đã hủy tải {fileName} từ {remote.Address}.");
+                return;
+            }
+
+            string expectedResponse = $"OK|{hash}";
+            if (verification?.Type != MessageType.FileVerified ||
+                !string.Equals(verification.GetText(), expectedResponse, StringComparison.OrdinalIgnoreCase))
+            {
+                string error = verification?.GetText() ?? "Controller không xác minh được tệp.";
+                await messageIO.WriteAsync(
+                    ProtocolMessage.FromText(MessageType.FileVerified, $"ERR|{error}"),
+                    cancellationToken).ConfigureAwait(false);
+                throw new InvalidDataException("Controller không xác minh được SHA-256 của tệp đã tải.");
+            }
+
+            await messageIO.WriteAsync(
+                ProtocolMessage.FromText(MessageType.FileVerified, expectedResponse),
+                cancellationToken).ConfigureAwait(false);
+            Log($"Đã gửi và xác minh {fileName} ({length} byte) tới {remote.Address}.");
+        }
+        catch (OperationCanceledException) when (
+            controllerResponse.IsCompletedSuccessfully &&
+            controllerResponse.Result?.Type == MessageType.FileCancel &&
+            !cancellationToken.IsCancellationRequested)
+        {
+            Log($"Controller đã hủy tải {fileName} từ {remote.Address}.");
+        }
+    }
+
+    private static async Task<ProtocolMessage?> ReadDownloadResponseAsync(
+        MessageIO messageIO,
+        CancellationTokenSource downloadLifetime,
+        CancellationToken cancellationToken)
+    {
+        ProtocolMessage? response = await messageIO.ReadAsync(true, cancellationToken).ConfigureAwait(false);
+        if (response?.Type == MessageType.FileCancel)
+        {
+            await downloadLifetime.CancelAsync().ConfigureAwait(false);
+        }
+
+        return response;
+    }
+
     private async Task<string> ReceiveFileAsync(
         MessageIO messageIO,
         FileTransferOffer offer,
@@ -326,6 +552,11 @@ public sealed class FileChannelServer : IAsyncDisposable
                 }
 
                 return Convert.ToHexString(actualHash);
+            }
+
+            if (message.Type == MessageType.FileCancel)
+            {
+                throw new OperationCanceledException("Controller đã hủy truyền tệp.");
             }
 
             if (message.Type != MessageType.FileChunk ||

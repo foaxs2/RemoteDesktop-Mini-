@@ -107,6 +107,10 @@
               </ContextMenu>
             </Button.ContextMenu>
           </Button>
+          <Button Content="Duyệt file"
+                  Style="{StaticResource ToolbarButtonStyle}"
+                  Margin="0,0,4,0"
+                  Click="OnSharedDirectoryClick" />
           <Button Content="Truyền file" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFileTransferClick" />
           <Button Content="Chat" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFeaturePendingClick" />
 
