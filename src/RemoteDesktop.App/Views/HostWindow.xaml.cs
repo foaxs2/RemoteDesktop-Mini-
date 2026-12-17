@@ -40,6 +40,7 @@ public partial class HostWindow : Window
     private VideoStreamServer? _videoServer;
     private FileChannelServer? _fileServer;
     private readonly MouseCommandHandler _mouseHandler = new(new Win32InputSimulator());
+    private readonly KeyboardCommandHandler _keyboardHandler = new(new Win32InputSimulator());
 
     public HostWindow()
     {
@@ -157,6 +158,10 @@ public partial class HostWindow : Window
             if (MouseCommandHandler.IsMouseMessage(message.Type))
             {
                 _mouseHandler.Handle(message);
+            }
+            else if (KeyboardCommandHandler.IsKeyboardMessage(message.Type))
+            {
+                _keyboardHandler.Handle(message);
             }
 
             return Task.CompletedTask;

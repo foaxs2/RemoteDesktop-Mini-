@@ -63,7 +63,12 @@ public partial class ControllerWindow : Window
         ScreenView.MouseUp += OnScreenMouseUp;
         ScreenView.MouseWheel += OnScreenMouseWheel;
         ScreenView.LostMouseCapture += (_, _) => _mouse?.ReleaseAll();
-        Deactivated += (_, _) => _mouse?.ReleaseAll();
+        ScreenView.KeyAction += OnScreenKeyAction;
+        Deactivated += (_, _) =>
+        {
+            _mouse?.ReleaseAll();
+            ScreenView.ReleaseAllKeys();
+        };
     }
 
     /// <summary>US14: TLS + TOFU cho cả kênh 5000/5001/5002; hộp thoại luôn mở trên UI thread.</summary>
@@ -291,6 +296,26 @@ public partial class ControllerWindow : Window
         }
 
         e.Handled = true;
+    }
+
+    private async void OnScreenKeyAction(ushort virtualKey, bool isDown)
+    {
+        if (_client is not { Status: ControllerConnectionStatus.Connected } client)
+        {
+            return;
+        }
+
+        try
+        {
+            var msg = ProtocolMessage.FromText(
+                isDown ? MessageType.KeyPress : MessageType.KeyRelease,
+                virtualKey.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            await client.SendAsync(msg);
+        }
+        catch
+        {
+            // Ignore send errors if connection is closing.
+        }
     }
 
     private static RemoteMouseButton? ToRemoteButton(MouseButton button) => button switch

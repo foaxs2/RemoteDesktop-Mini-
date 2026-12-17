@@ -8,14 +8,30 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US07` — Giao diện `ConnectWindow`, `ControllerWindow` và `RemoteScreenView`
-* **Nhánh Git hiện tại:** `feature/US07-controller-ui`
-* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`60/60 passed`)
-* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US07-controller-ui` → `develop`, sau đó chờ `US09` (Sprint 1) để triển khai `US13` (bắt phím trên `RemoteScreenView`) ở Sprint 2.
+* **US đang làm / vừa xong:** Vừa hoàn thành `US13` — Điều khiển bàn phím từ xa (`KEY_PRESS` / `KEY_RELEASE`)
+* **Nhánh Git hiện tại:** `feature/US13-keyboard`
+* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`216/216 passed`)
+* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US13-keyboard` → `develop`, sau đó tách nhánh `feature/US16-host-overlay` để triển khai `HostOverlayWindow` và `SessionLogger`.
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US13 — Điều khiển bàn phím từ xa (`KEY_PRESS` / `KEY_RELEASE`)
+
+* **Ngày:** `2026-12-17`
+* **US / Nhánh:** `US13` (`feature/US13-keyboard`)
+* **Đã hoàn thành:**
+  * [`src/RemoteDesktop.App/Controls/RemoteScreenView.xaml.cs`](../../src/RemoteDesktop.App/Controls/RemoteScreenView.xaml.cs): Bắt `PreviewKeyDown` / `PreviewKeyUp` (bao gồm phím hệ thống `Key.System`, `Tab`, `Ctrl`, `Alt`, `Shift`), chuyển sang Win32 Virtual-Key qua `KeyInterop.VirtualKeyFromKey`, theo dõi phím đang giữ và tự nhả toàn bộ (`ReleaseAllKeys()`) khi mất focus (`LostKeyboardFocus`).
+  * [`src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs): Gắn `ScreenView.KeyAction` gửi `KEY_PRESS` / `KEY_RELEASE` qua kênh 5000 và nhả phím khi cửa sổ `Deactivated`.
+  * [`src/RemoteDesktop.Host/Input/Win32InputSimulator.cs`](../../src/RemoteDesktop.Host/Input/Win32InputSimulator.cs): Bổ sung `IKeyboardSimulator` (`KeyDown`, `KeyUp`) dùng Win32 `SendInput` (`INPUT_KEYBOARD`, hỗ trợ `KEYEVENTF_EXTENDEDKEY` và `KEYEVENTF_KEYUP`).
+  * [`src/RemoteDesktop.Host/Input/KeyboardCommandHandler.cs`](../../src/RemoteDesktop.Host/Input/KeyboardCommandHandler.cs) & [`HostWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/HostWindow.xaml.cs): Xử lý và định tuyến `KEY_PRESS` / `KEY_RELEASE` trên Host.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`216/216 passed`)
+* **Cần thành viên tự kiểm tra (Manual):**
+  1. Kết nối Controller tới Host trên 2 máy (hoặc loopback), mở Notepad trên Host.
+  2. Click vào vùng màn hình `RemoteScreenView` trên Controller, gõ chữ, `Tab`, `Ctrl+A`, `Backspace` và kiểm tra Notepad trên Host nhận đúng phím.
+  3. Nhấn giữ `Shift` rồi chuyển focus sang cửa sổ khác (`Alt+Tab` hoặc click ngoài) để xác nhận phím không bị kẹt.
+* **Ghi chú / Việc còn dở (nếu có):** Không.
 
 ### US07 — Giao diện ConnectWindow, ControllerWindow & RemoteScreenView
 

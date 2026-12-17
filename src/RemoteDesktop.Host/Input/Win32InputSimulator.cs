@@ -17,17 +17,26 @@ public interface IMouseSimulator
     void Wheel(int notches);
 }
 
+/// <summary>Mô phỏng bàn phím trên Host (tách interface để kiểm thử không phải nhấn phím thật).</summary>
+public interface IKeyboardSimulator
+{
+    void KeyDown(ushort virtualKey);
+    void KeyUp(ushort virtualKey);
+}
+
 /// <summary>
-/// US12: mô phỏng chuột bằng Win32 <c>SendInput</c> với <c>MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK</c>
-/// để không lệch tọa độ ở Scale 125–150% (tiến trình App đã bật DPI Awareness PerMonitorV2).
-/// Phần bàn phím (US13 — TV3) sẽ bổ sung vào cùng lớp này.
+/// US12 &amp; US13: mô phỏng chuột và bàn phím bằng Win32 <c>SendInput</c>.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class Win32InputSimulator : IMouseSimulator
+public sealed class Win32InputSimulator : IMouseSimulator, IKeyboardSimulator
 {
     public const int WheelDelta = 120;
 
     private const uint InputMouse = 0;
+    private const uint InputKeyboard = 1;
+
+    private const uint KeyEventExtendedKey = 0x0001;
+    private const uint KeyEventKeyUp = 0x0002;
 
     private const uint MouseEventMove = 0x0001;
     private const uint MouseEventLeftDown = 0x0002;
@@ -73,6 +82,44 @@ public sealed class Win32InputSimulator : IMouseSimulator
             Flags = MouseEventWheel
         });
     }
+
+    public void KeyDown(ushort virtualKey) => SendKey(virtualKey, isDown: true);
+
+    public void KeyUp(ushort virtualKey) => SendKey(virtualKey, isDown: false);
+
+    private static void SendKey(ushort virtualKey, bool isDown)
+    {
+        uint flags = isDown ? 0u : KeyEventKeyUp;
+        if (IsExtendedKey(virtualKey))
+        {
+            flags |= KeyEventExtendedKey;
+        }
+
+        var input = new Input
+        {
+            Type = InputKeyboard,
+            Data = new InputUnion
+            {
+                Keyboard = new KeyboardInput
+                {
+                    VirtualKey = virtualKey,
+                    Flags = flags
+                }
+            }
+        };
+
+        if (SendInput(1, ref input, Marshal.SizeOf<Input>()) != 1)
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "SendInput bàn phím bị Windows từ chối.");
+        }
+    }
+
+    private static bool IsExtendedKey(ushort vk) => vk is
+        0x21 or 0x22 or 0x23 or 0x24 or // PageUp, PageDown, End, Home
+        0x25 or 0x26 or 0x27 or 0x28 or // Arrow keys
+        0x2D or 0x2E or                 // Insert, Delete
+        0x5B or 0x5C or 0x5D or         // LWin, RWin, Apps
+        0xA3 or 0xA5;                   // RControl, RMenu (Right Alt)
 
     /// <summary>
     /// Đổi pixel (gốc màn hình chính) sang tọa độ chuẩn hóa 0..65535 của desktop ảo
