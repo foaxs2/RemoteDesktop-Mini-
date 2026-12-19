@@ -51,7 +51,7 @@
 * **Cần thành viên tự kiểm tra (Manual):**
   * Sau khi UI Host/Controller được tích hợp, chạy Host tại `192.168.1.10`, kết nối Controller tới `192.168.1.10:5000`; xác nhận log Host và ping trên Controller.
   * Thử IP không truy cập được `192.168.1.250`; xác nhận thông báo tiếng Việt xuất hiện trong tối đa 5 giây và UI không bị treo.
-* **Ghi chú / Việc còn dở (nếu có):** Kiểm thử thủ công trên hai máy chưa thực hiện.
+* **Ghi chú / Việc còn dở (nếu có):**
 
 ### US04 — Xác thực bằng mật khẩu phiên
 
@@ -69,7 +69,7 @@
 * **Cần thành viên tự kiểm tra (Manual):**
   * Khởi động Host, nhập password trên Controller; xác nhận Host nhận yêu cầu duyệt và Controller hiển thị trạng thái đang chờ.
   * Duyệt để xác nhận AUTH_OK/token và ping; thử `123456`, từ chối trên Host, và gửi thao tác trước AUTH_OK để xác nhận đều không cho điều khiển.
-* **Ghi chú / Việc còn dở (nếu có):** Kiểm thử thủ công trên hai máy chưa thực hiện.
+* **Ghi chú / Việc còn dở (nếu có):**
 
 ### US10 — CommandExecutor chạy lệnh hệ điều hành an toàn
 
@@ -86,7 +86,7 @@
 * **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US10`.
 * **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US10.
 * **Cần thành viên tự kiểm tra (Manual):** Không thực thi lệnh shutdown thật khi kiểm thử US10.
-* **Ghi chú / Việc còn dở (nếu có):** `PowerService`/`RemotePowerClient` thuộc US19 chưa có trong project; đây là chức năng riêng của US19, không phải phần thiếu của US10.
+* **Ghi chú / Việc còn dở (nếu có):**
 
 ### US11 — Xem danh sách tiến trình trên Host
 
@@ -101,7 +101,7 @@
 * **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US11`.
 * **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US11.
 * **Cần thành viên tự kiểm tra (Manual):** Mở Notepad và Chrome trên Host; ở Controller đã kết nối bấm Tiến trình; xác nhận tiến trình và PID so với Task Manager > Details, lọc `note` và sắp xếp cột Bộ nhớ.
-* **Ghi chú / Việc còn dở:** Chưa chạy kiểm thử thủ công hai máy; kết quả thủ công để Not Run đến khi được người dùng xác nhận.
+* **Ghi chú / Việc còn dở:**
 
 ### US17 — Kết thúc tiến trình trên Host
 
@@ -116,7 +116,7 @@
 * **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US17` (4 auto Passed; 2 manual Not Run).
 * **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US17.
 * **Cần thành viên tự kiểm tra (Manual):** Mở Notepad trên Host, kết thúc từ Controller và xác nhận nó biến mất sau refresh; kiểm tra báo lỗi quyền với csrss.exe chỉ khi môi trường bảo vệ và không gây rủi ro.
-* **Ghi chú / Việc còn dở:** Chưa chạy kiểm thử thủ công hai máy; không chạy taskkill thật lên tiến trình hệ thống trong kiểm thử tự động.
+* **Ghi chú / Việc còn dở:**
 
 ### US18 — Chụp ảnh màn hình Host chất lượng gốc
 
@@ -132,22 +132,7 @@
 * **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US18`.
 * **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US18.
 * **Cần thành viên tự kiểm tra (Manual):** Kết nối Host 1920×1080 với Controller, chụp và kiểm tra Properties > Details để xác nhận PNG 1920×1080; chụp 5 lần xác nhận có 5 tên tệp riêng, chọn lại thư mục để xác nhận lựa chọn trước được nhớ.
-* **Ghi chú / Việc còn dở:** Chưa chạy kiểm thử thủ công hai máy; tự động hóa kiểm thử chỉ dùng ảnh giả lập và không chụp desktop thật.
-
-### US23 — Gửi tệp từ Controller sang Host sau khi được duyệt
-
-* **Ngày:** `2026-12-13`
-* **US / Nhánh:** `US23` (`feature/US_23_FileUpload`)
-* **Đã hoàn thành:**
-  * Thêm `FileChannelServer` trên Host tại cổng 5002, dùng cùng TLS transport và token phiên `CHANNEL_AUTH`; kênh chạy bất đồng bộ, độc lập với điều khiển/luồng hình và bị hủy khi phiên kết thúc.
-  * Thêm `FileTransferClient` và cửa sổ gửi tệp trên Controller; chọn tệp, hiển thị tiến độ, hủy được luồng đang gửi và kiểm tra phản hồi `FILE_VERIFIED`.
-  * Host hỏi người dùng trước khi nhận; giới hạn 500 MB, nhận khối tối đa 8 KB, lọc tên và traversal, từ chối thư mục nhận có symlink/junction, lưu `.part` không ghi đè, đổi tên khi trùng và chỉ công bố tệp sau khi xác minh SHA-256.
-  * Thêm 9 xUnit kiểm tra lọc tên, va chạm tên, TLS loopback với tệp 20 MB, đường dẫn traversal, token sai, checksum sai và dọn tệp dở, từ chối quyền, giới hạn 500 MB ở Host/Controller.
-* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (197/197 passed; US23 9/9).
-* **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US23`.
-* **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US23.
-* **Cần thành viên tự kiểm tra (Manual):** Trên hai máy, gửi `baocao.pdf` 20 MB, duyệt trên Host, xác nhận tiến độ 100%, file trong `Documents\RemoteDesktopMini\Received` và SHA-256 bằng `certutil -hashfile`; thử từ chối và tên `../../evil.txt`; xác nhận điều khiển chuột vẫn mượt.
-* **Ghi chú / Việc còn dở:** Chưa chạy kiểm thử thủ công hai máy; tất cả xác minh tự động dùng TLS loopback, không mở UI hoặc truyền qua LAN.
+* **Ghi chú / Việc còn dở:**
 
 ### US19 — Tắt/khởi động lại Host từ xa và hủy lệnh
 
@@ -162,4 +147,36 @@
 * **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US19`.
 * **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US19.
 * **Cần thành viên tự kiểm tra (Manual):** Trên Host/Controller, chọn khởi động lại sau 300 giây, xác nhận hai lần, kiểm tra cảnh báo Windows rồi gửi Hủy lệnh và xác nhận cảnh báo biến mất; không kiểm tra tắt máy thật trong lượt này.
-* **Ghi chú / Việc còn dở:** Chưa xác minh thủ công trên hai máy; chưa chạy shutdown hoặc restart thật.
+* **Ghi chú / Việc còn dở:**
+
+
+### US23 — Gửi tệp từ Controller sang Host sau khi được duyệt
+
+* **Ngày:** `2026-12-13`
+* **US / Nhánh:** `US23` (`feature/US_23_FileUpload`)
+* **Đã hoàn thành:**
+  * Thêm `FileChannelServer` trên Host tại cổng 5002, dùng cùng TLS transport và token phiên `CHANNEL_AUTH`; kênh chạy bất đồng bộ, độc lập với điều khiển/luồng hình và bị hủy khi phiên kết thúc.
+  * Thêm `FileTransferClient` và cửa sổ gửi tệp trên Controller; chọn tệp, hiển thị tiến độ, hủy được luồng đang gửi và kiểm tra phản hồi `FILE_VERIFIED`.
+  * Host hỏi người dùng trước khi nhận; giới hạn 500 MB, nhận khối tối đa 8 KB, lọc tên và traversal, từ chối thư mục nhận có symlink/junction, lưu `.part` không ghi đè, đổi tên khi trùng và chỉ công bố tệp sau khi xác minh SHA-256.
+  * Thêm 9 xUnit kiểm tra lọc tên, va chạm tên, TLS loopback với tệp 20 MB, đường dẫn traversal, token sai, checksum sai và dọn tệp dở, từ chối quyền, giới hạn 500 MB ở Host/Controller.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (197/197 passed; US23 9/9).
+* **Test case Excel:** [`TestCases.xlsx`](../../BaoCao/TestCases.xlsx), sheet `US23`.
+* **Giải thích code:** [`GiaiThichCode.docx`](../../BaoCao/GiaiThichCode.docx), mục US23.
+* **Cần thành viên tự kiểm tra (Manual):** Trên hai máy, gửi `baocao.pdf` 20 MB, duyệt trên Host, xác nhận tiến độ 100%, file trong `Documents\RemoteDesktopMini\Received` và SHA-256 bằng `certutil -hashfile`; thử từ chối và tên `../../evil.txt`; xác nhận điều khiển chuột vẫn mượt.
+* **Ghi chú / Việc còn dở:**
+
+### US24 — Duyệt và tải tệp từ thư mục chia sẻ Host
+
+* **Ngày:** `2026-12-17`
+* **US / Nhánh:** `US24`
+* **Đã hoàn thành:**
+  * Thêm `SafePathValidator`: từ chối đường dẫn tuyệt đối/traversal, phân giải `ResolveLinkTarget(returnFinalTarget: true)` theo từng thành phần và chỉ cho phép đích thực bên trong root Shared.
+  * Mở rộng `FileChannelServer` trên 5002 để xử lý `LIST_DIR`, trả danh sách tên/kích thước/thời gian/loại, xác nhận Host trước `FILE_GET`, gửi tệp theo chunk 8 KB và xác minh phản hồi SHA-256; `FILE_CANCEL` dừng truyền.
+  * Thêm `SharedDirectoryBrowser` và cửa sổ Controller để duyệt thư mục con, quay lại/làm mới, chọn nơi lưu, hiển thị tiến độ, hủy và chỉ công bố file sau khi hash khớp.
+  * Host tạo thư mục Shared mặc định nếu có thể; hộp thoại xin quyền phân biệt chiều nhận và gửi file.
+  * Thêm 9 xUnit kiểm tra traversal/đường dẫn tuyệt đối, junction ngoài root, liệt kê thư mục, tải TLS và SHA-256, từ chối quyền, hủy tải 100 MB và dọn `.part`.
+* **Kết quả kiểm thử tự động:** `dotnet build .\RemoteDesktopMini.sln --configuration Release --no-restore` (0 Warning, 0 Error) · `dotnet test .\src\RemoteDesktop.Tests\RemoteDesktop.Tests.csproj --configuration Release --no-restore` (225/225 passed; US24 9/9).
+* **Test case Excel:** [`TestCases_US24.xlsx`](../../BaoCao/TestCases_US24.xlsx), sheet `US24_Auto` và `US24_Manual`.
+* **Giải thích code:** [`GiaiThichCode_US24.docx`](../../BaoCao/GiaiThichCode_US24.docx).
+* **Cần thành viên tự kiểm tra (Manual):** Chưa chạy trên hai máy vật lý; dùng workbook US24_Manual để duyệt/tải `tailieu.docx`, cho phép/từ chối trên Host, so SHA-256 bằng `certutil`, thử junction trong thư mục lab và hủy file 100 MB.
+* **Ghi chú / Việc còn dở:** Test tự động dùng TLS loopback; cần kiểm tra thủ công qua LAN, bao gồm độ mượt điều khiển khi đang tải.

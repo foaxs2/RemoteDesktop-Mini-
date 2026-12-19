@@ -40,6 +40,8 @@ public partial class ControllerWindow : Window
     private RemotePowerClient? _powerClient;
     private ProcessManagerWindow? _processManagerWindow;
     private FileTransferWindow? _fileTransferWindow;
+    private SharedDirectoryBrowserWindow? _sharedDirectoryWindow;
+    private string? _sessionToken;
     private HostScreenInfo? _hostScreen;
     private int _wheelRemainder;
 
@@ -130,6 +132,7 @@ public partial class ControllerWindow : Window
             return;
         }
 
+        _sessionToken = sessionToken;
         // US27 (TV2): báo Host mức chất lượng đang chọn ngay khi vào phiên.
         await SendQualityAsync();
 
@@ -384,8 +387,11 @@ public partial class ControllerWindow : Window
         _uiFrameSlot.Dispose();
         _processManagerWindow?.Close();
         _processManagerWindow = null;
+        _sharedDirectoryWindow?.Close();
+        _sharedDirectoryWindow = null;
         _fileTransferWindow?.Close();
         _fileTransferWindow = null;
+        _sessionToken = null;
         if (_processClient is not null)
         {
             await _processClient.DisposeAsync();
@@ -702,6 +708,35 @@ public partial class ControllerWindow : Window
         _processManagerWindow = new ProcessManagerWindow(_processClient) { Owner = this };
         _processManagerWindow.Closed += (_, _) => _processManagerWindow = null;
         _processManagerWindow.Show();
+    }
+
+    private void OnSharedDirectoryClick(object sender, RoutedEventArgs e)
+    {
+        if (_client?.Status != ControllerConnectionStatus.Connected ||
+            _sessionToken is null)
+        {
+            MessageBox.Show(
+                this,
+                "Hãy kết nối và xác thực với Host trước khi duyệt thư mục chia sẻ.",
+                "Chưa kết nối",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        if (_sharedDirectoryWindow is { IsVisible: true })
+        {
+            _sharedDirectoryWindow.Activate();
+            return;
+        }
+
+        var browser = new SharedDirectoryBrowser(_transportFactory);
+        _sharedDirectoryWindow = new SharedDirectoryBrowserWindow(_hostIp, _sessionToken, browser)
+        {
+            Owner = this
+        };
+        _sharedDirectoryWindow.Closed += (_, _) => _sharedDirectoryWindow = null;
+        _sharedDirectoryWindow.Show();
     }
 
     private void OnDisconnectClick(object sender, RoutedEventArgs e)

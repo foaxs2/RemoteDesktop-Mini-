@@ -139,16 +139,16 @@ Mọi thông điệp trên cả 3 kênh đều tuân theo cấu trúc khung cố
 ### Nhóm 7: Truyền & Quản lý tệp tin (`60–69`)
 | Mã | Enum (`MessageType`) | Hướng | Kênh | Bố cục Payload | Ví dụ | Ghi chú / Phản hồi | Giới hạn | US |
 | :-: | :--- | :-: | :-: | :--- | :--- | :--- | :-: | :-: |
-| 60 | `FILE_OFFER` | C → H | 5002 | `<tên file>\|<dung lượng bytes>\|<sha256 hex>` | `baocao.pdf\|20971520\|9f86d0...` | Tên được làm sạch bằng `Path.GetFileName`; Host giới hạn 500 MB và hỏi chủ máy trước khi chấp nhận | 4 KB | US23 |
-| 61 | `FILE_ACCEPT` | H → C | 5002 | `OK` | `OK` | Chỉ gửi sau khi chủ Host cho phép; Controller bắt đầu truyền `FILE_CHUNK` | 1 KB | US23 |
-| 62 | `FILE_REJECT` | H → C | 5002 | `<lý do>` | `Chủ máy đã từ chối nhận tệp.` | Kết thúc lượt truyền, không ghi tệp | 4 KB | US23 |
-| 63 | `FILE_CHUNK` | C → H | 5002 | Binary: `[bytes dữ liệu file]` | `[8192 bytes]` | Tối đa `8.192` bytes/gói; không phản hồi từng khối | 8 KB | US23 |
-| 64 | `FILE_DONE` | C → H | 5002 | `OK` | `OK` | Bên nhận kiểm tra kích thước và tính SHA-256 của file tạm | 1 KB | US23 |
-| 65 | `FILE_VERIFIED` | H → C | 5002 | `OK\|<sha256 hex>` hoặc `ERR\|<thông báo>` | `OK\|9f86d0...` | Chỉ đổi tên file tạm sau khi hash khớp; nếu `ERR`, xóa file tạm | 4 KB | US23 |
-| 66 | `FILE_CANCEL` | C ↔ H | 5002 | *(trống)* | — | Hủy giữa chừng; bên nhận xóa file đang ghi dở | 1 KB | US24 |
+| 60 | `FILE_OFFER` | C ↔ H | 5002 | `<tên file>\|<dung lượng bytes>\|<sha256 hex>` | `baocao.pdf\|20971520\|9f86d0...` | US23: Controller gửi file để Host nhận; US24: Host gửi metadata file sau khi chủ máy cho phép tải | 4 KB | US23, US24 |
+| 61 | `FILE_ACCEPT` | C ↔ H | 5002 | `OK` | `OK` | Bên nhận chấp thuận bắt đầu truyền; US24 Controller gửi sau FILE_OFFER | 1 KB | US23, US24 |
+| 62 | `FILE_REJECT` | H → C | 5002 | `<lý do>` | `Chủ máy đã từ chối nhận tệp.` | Kết thúc lượt truyền khi Host từ chối hoặc đường dẫn không hợp lệ | 4 KB | US23, US24 |
+| 63 | `FILE_CHUNK` | C ↔ H | 5002 | Binary: `[bytes dữ liệu file]` | `[8192 bytes]` | Tối đa `8.192` bytes/gói; chiều C→H dùng US23, chiều H→C dùng US24 | 8 KB | US23, US24 |
+| 64 | `FILE_DONE` | C ↔ H | 5002 | `OK` | `OK` | Bên gửi báo hết dữ liệu; bên nhận kiểm tra kích thước và SHA-256 | 1 KB | US23, US24 |
+| 65 | `FILE_VERIFIED` | C ↔ H | 5002 | `OK\|<sha256 hex>` hoặc `ERR\|<thông báo>` | `OK\|9f86d0...` | Bên nhận báo hash; bên gửi xác nhận. Chỉ công bố file sau khi hash khớp | 4 KB | US23, US24 |
+| 66 | `FILE_CANCEL` | C → H | 5002 | *(trống)* | — | Controller hủy tải; Host dừng gửi. Khi hủy upload, Host dọn file `.part` | 1 KB | US24 |
 | 67 | `LIST_DIR` | C → H | 5002 | `<đường dẫn tương đối>` (rỗng = gốc) | `Anh` | Chuẩn hóa đường dẫn bằng `Path.GetFullPath`, kiểm tra nằm trong thư mục chia sẻ | 4 KB | US24 |
 | 68 | `LIST_DIR_RESULT` | H → C | 5002 | Mỗi dòng `\n`: `<tên>\t<size>\t<mtimeMs>\t<D\|F>` | `tailieu.docx\t52310\t1733900000000\tF` | Tên file Windows không chứa `\t` hay `\n` | 32 MB | US24 |
-| 69 | `FILE_GET` | C → H | 5002 | `<đường dẫn tương đối của file>` | `tailieu.docx` | Kiểm tra Path Traversal → Host hỏi chủ máy → gửi `FILE_OFFER` → `FILE_CHUNK`... | 4 KB | US24 |
+| 69 | `FILE_GET` | C → H | 5002 | `<đường dẫn tương đối của file>` | `tailieu.docx` | Kiểm tra đường dẫn thực sau khi phân giải symlink/junction → Host hỏi chủ máy → `FILE_OFFER` → Controller `FILE_ACCEPT` → `FILE_CHUNK`/`FILE_DONE`; Controller xác minh và trả `FILE_VERIFIED` | 4 KB | US24 |
 
 ---
 
@@ -181,6 +181,30 @@ Bên gửi                                             Bên nhận
      | --- FILE_DONE|OK ---------------------------> | (Kiểm tra kích thước, tính SHA-256 file .part)
      | <-- FILE_VERIFIED|OK|<sha256> --------------- | (Đổi tên .part -> file thật; sai SHA -> xóa .part)
 ```
+
+### 6.3. Duyệt và tải tệp từ thư mục chia sẻ (US24)
+```text
+Controller                                         Host
+     | --- CHANNEL_AUTH|<token> ------------------> |
+     | --- LIST_DIR|<đường_dẫn_tương_đối> --------> | (xác minh đường dẫn dưới root Shared)
+     | <-- LIST_DIR_RESULT|<tên>\t<size>\t<mtimeMs>\t<D|F> ... |
+     |
+     | --- CHANNEL_AUTH|<token> ------------------> | (kết nối riêng cho từng yêu cầu)
+     | --- FILE_GET|<đường_dẫn_tương_đối> --------> | (xác minh Path.GetFullPath + ResolveLinkTarget)
+     |                                               | (hỏi chủ Host Cho phép/Từ chối)
+     | <-- FILE_REJECT ----------------------------- | [nếu bị từ chối hoặc đường dẫn không an toàn]
+     | <-- FILE_OFFER|<name>|<size>|<sha256> ------- | [sau khi Host cho phép]
+     | --- FILE_ACCEPT ----------------------------> |
+     | <-- FILE_CHUNK (<= 8 KB, lặp tới hết) ------- |
+     | <-- FILE_DONE ------------------------------- |
+     | (xác minh SHA-256 trong file .part cục bộ)
+     | --- FILE_VERIFIED|OK|<sha256> --------------> |
+     | <-- FILE_VERIFIED|OK|<sha256> --------------- | (Host xác nhận, Controller đổi tên .part)
+     |
+     | --- FILE_CANCEL ----------------------------> | (dừng gửi; Controller xóa file .part)
+```
+
+`LIST_DIR` và `FILE_GET` chỉ nhận đường dẫn tương đối. Host từ chối traversal và mọi liên kết có đích thực nằm ngoài root `Shared`; download được phép tối đa 500 MB. File chỉ được công bố ở máy Controller sau khi kích thước và SHA-256 khớp.
 
 ---
 

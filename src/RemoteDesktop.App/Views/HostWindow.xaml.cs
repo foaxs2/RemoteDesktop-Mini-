@@ -87,7 +87,20 @@ public partial class HostWindow : Window
         await _serverLock.WaitAsync();
         try
         {
-            _fileServer = new FileChannelServer(_transportFactory!, AskFileTransferPermissionAsync);
+            try
+            {
+                Directory.CreateDirectory(_sharedFolder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                AppendLog($"Không tạo được thư mục chia sẻ '{_sharedFolder}': {ex.Message}");
+            }
+
+            _fileServer = new FileChannelServer(
+                _transportFactory!,
+                AskFileTransferPermissionAsync,
+                sharedRootProvider: () => _sharedFolder,
+                requestDownloadPermission: AskFileDownloadPermissionAsync);
             _fileServer.LogMessage += AppendLog;
             await _fileServer.StartAsync();
             _videoServer = new VideoStreamServer(_transportFactory!);
@@ -274,6 +287,23 @@ public partial class HostWindow : Window
         FileTransferOffer offer,
         CancellationToken cancellationToken)
     {
+        return await AskFilePermissionAsync(controller, offer, isDownload: false, cancellationToken);
+    }
+
+    private async Task<bool> AskFileDownloadPermissionAsync(
+        IPEndPoint controller,
+        FileTransferOffer offer,
+        CancellationToken cancellationToken)
+    {
+        return await AskFilePermissionAsync(controller, offer, isDownload: true, cancellationToken);
+    }
+
+    private async Task<bool> AskFilePermissionAsync(
+        IPEndPoint controller,
+        FileTransferOffer offer,
+        bool isDownload,
+        CancellationToken cancellationToken)
+    {
         var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         FileOfferPromptDialog? dialog = null;
         await Dispatcher.InvokeAsync(() =>
@@ -284,8 +314,9 @@ public partial class HostWindow : Window
                 return;
             }
 
-            AppendLog($"Controller {controller.Address} yêu cầu gửi {offer.FileName} ({offer.Length} byte).");
-            dialog = new FileOfferPromptDialog(controller, offer) { Owner = this };
+            string action = isDownload ? "tải từ Host" : "gửi đến Host";
+            AppendLog($"Controller {controller.Address} yêu cầu {action} {offer.FileName} ({offer.Length} byte).");
+            dialog = new FileOfferPromptDialog(controller, offer, isDownload) { Owner = this };
             dialog.DecisionMade += allowed => decision.TrySetResult(allowed);
             dialog.Closed += (_, _) => decision.TrySetResult(false);
             dialog.Show();
