@@ -8,14 +8,29 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US13` — Điều khiển bàn phím từ xa (`KEY_PRESS` / `KEY_RELEASE`)
-* **Nhánh Git hiện tại:** `feature/US13-keyboard`
+* **US đang làm / vừa xong:** Vừa hoàn thành `US16` — `HostOverlayWindow` và `SessionLogger`
+* **Nhánh Git hiện tại:** `feature/US16-host-overlay`
 * **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`216/216 passed`)
-* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US13-keyboard` → `develop`, sau đó tách nhánh `feature/US16-host-overlay` để triển khai `HostOverlayWindow` và `SessionLogger`.
+* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US16-host-overlay` → `develop`, sau đó tách nhánh `feature/US20-toolbar-fullscreen` để triển khai `US20` (gắn sự kiện thật cho Toolbar và chế độ Toàn màn hình `F11`).
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US16 — Thanh nổi `HostOverlayWindow` & `SessionLogger`
+
+* **Ngày:** `2026-12-17`
+* **US / Nhánh:** `US16` (`feature/US16-host-overlay`)
+* **Đã hoàn thành:**
+  * [`src/RemoteDesktop.Core/Logging/SessionLogger.cs`](../../src/RemoteDesktop.Core/Logging/SessionLogger.cs): Ghi nhật ký phiên an toàn đa luồng ra tệp `logs/session-yyyy-MM-dd.log`.
+  * [`src/RemoteDesktop.App/Views/HostOverlayWindow.xaml`](../../src/RemoteDesktop.App/Views/HostOverlayWindow.xaml) & [`HostOverlayWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/HostOverlayWindow.xaml.cs): Thanh nổi (`Topmost=True`, `WindowStyle="None"`, `AllowsTransparency="True"`) ở mép trên giữa màn hình hiển thị chấm xanh, IP Controller và nút **Ngắt kết nối**.
+  * [`src/RemoteDesktop.App/Views/HostWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/HostWindow.xaml.cs): Tự động hiển thị `HostOverlayWindow` khi có kết nối, đóng khi ngắt kết nối và ghi mọi sự kiện qua `SessionLogger`.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`216/216 passed`)
+* **Cần thành viên tự kiểm tra (Manual):**
+  1. Mở Host, kết nối từ Controller và bấm **Cho phép**.
+  2. Kiểm tra thanh nổi `HostOverlayWindow` xuất hiện ở mép trên màn hình, luôn nổi trên các cửa sổ khác; bấm **Ngắt kết nối** trên thanh nổi để xác nhận phiên kết thúc.
+  3. Kiểm tra thư mục `logs/` có tệp `session-yyyy-MM-dd.log` ghi đầy đủ các mốc thời gian sự kiện.
+* **Ghi chú / Việc còn dở (nếu có):** Không.
 
 ### US13 — Điều khiển bàn phím từ xa (`KEY_PRESS` / `KEY_RELEASE`)
 
