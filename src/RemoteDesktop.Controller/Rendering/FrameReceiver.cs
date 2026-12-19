@@ -9,6 +9,7 @@ namespace RemoteDesktop.Controller.Rendering;
 /// <summary>
 /// US09: mở kênh hình 5001, gửi <c>CHANNEL_AUTH|token</c> rồi nhận liên tục gói <c>FRAME</c>,
 /// giải mã JPEG thành <see cref="BitmapSource"/> đã Freeze trên luồng nền và báo FPS mỗi giây.
+/// US27: nhận thêm <c>FRAME_PART</c> và ghép ô thay đổi lên ảnh đang giữ (<see cref="DirtyRectCompositor"/>).
 /// UI chỉ cần gán khung qua <c>Dispatcher.InvokeAsync</c> trong handler <see cref="FrameReady"/>.
 /// </summary>
 public sealed class FrameReceiver : IAsyncDisposable
@@ -26,6 +27,7 @@ public sealed class FrameReceiver : IAsyncDisposable
     private MessageIO? _messageIO;
     private Task? _receiveTask;
     private long _framesReceived;
+    private long _framePartsReceived;
     private long _bytesReceived;
     private long _droppedFrames;
     private int _disposed;
@@ -65,7 +67,11 @@ public sealed class FrameReceiver : IAsyncDisposable
     /// <summary>Kênh hình bị đóng (Host ngắt, sai token, lỗi mạng). Tham số là lý do tiếng Việt.</summary>
     public event Action<string>? Disconnected;
 
+    /// <summary>Số gói full <c>FRAME</c> đã nhận.</summary>
     public long FramesReceived => Interlocked.Read(ref _framesReceived);
+
+    /// <summary>US27: số gói <c>FRAME_PART</c> (ô thay đổi) đã nhận.</summary>
+    public long FramePartsReceived => Interlocked.Read(ref _framePartsReceived);
 
     public long BytesReceived => Interlocked.Read(ref _bytesReceived);
 
@@ -133,9 +139,8 @@ public sealed class FrameReceiver : IAsyncDisposable
 
     private async Task RunReceiverAsync(MessageIO messageIO, CancellationToken cancellationToken)
     {
-        using var slot = new LatestFrameSlot<byte[]>(
-            onDropped: _ => Interlocked.Increment(ref _droppedFrames),
-            disposeDropped: false);
+        // US27: hàng đợi giữ thứ tự FRAME_PART; FRAME mới vẫn bỏ các cập nhật cũ đang chờ (US21).
+        using var slot = new FrameUpdateQueue(onDropped: count => Interlocked.Add(ref _droppedFrames, count));
         using var decoderCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var metricsCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
@@ -182,7 +187,7 @@ public sealed class FrameReceiver : IAsyncDisposable
 
     private async Task<string> ReceiveLoopAsync(
         MessageIO messageIO,
-        LatestFrameSlot<byte[]> slot,
+        FrameUpdateQueue slot,
         CancellationToken cancellationToken)
     {
         try
@@ -198,21 +203,22 @@ public sealed class FrameReceiver : IAsyncDisposable
                     return "Host đã đóng kênh hình (sai token hoặc phiên đã kết thúc).";
                 }
 
-                if (message.Type == MessageType.FramePart)
+                if (message.Type == MessageType.Frame)
                 {
-                    // US27 (dirty rect) sẽ xử lý FRAME_PART; hiện bỏ qua để không vẽ sai.
-                    continue;
+                    Interlocked.Increment(ref _framesReceived);
                 }
-
-                if (message.Type != MessageType.Frame)
+                else if (message.Type == MessageType.FramePart)
+                {
+                    Interlocked.Increment(ref _framePartsReceived);
+                }
+                else
                 {
                     return $"Host gửi gói {message.Type} không hợp lệ trên kênh hình.";
                 }
 
-                Interlocked.Increment(ref _framesReceived);
                 Interlocked.Add(ref _bytesReceived, message.Payload.Length);
                 _metricsTracker.RecordBytes(message.Payload.Length);
-                slot.Publish(message.Payload);
+                slot.Publish(message);
             }
 
             return "Đã dừng nhận hình.";
@@ -231,12 +237,30 @@ public sealed class FrameReceiver : IAsyncDisposable
         }
     }
 
-    private async Task DecodeLoopAsync(LatestFrameSlot<byte[]> slot, CancellationToken cancellationToken)
+    /// <summary>
+    /// US27: lấy cả lô cập nhật đang chờ, áp theo thứ tự vào <see cref="DirtyRectCompositor"/>,
+    /// rồi phát 1 ảnh đã ghép (gộp nhiều ô của cùng khung thành 1 lần vẽ).
+    /// </summary>
+    private async Task DecodeLoopAsync(FrameUpdateQueue slot, CancellationToken cancellationToken)
     {
-        await foreach (byte[] jpeg in slot.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+        var compositor = new DirtyRectCompositor(_decoder);
+        while (true)
         {
-            BitmapSource? frame = TryDecode(jpeg);
-            if (frame is not null)
+            IReadOnlyList<ProtocolMessage> batch = await slot.TakeBatchAsync(cancellationToken).ConfigureAwait(false);
+            if (batch.Count == 0)
+            {
+                return;
+            }
+
+            bool changed = false;
+            foreach (ProtocolMessage message in batch)
+            {
+                changed |= message.Type == MessageType.Frame
+                    ? compositor.ApplyFullFrame(message.Payload)
+                    : compositor.ApplyPart(message.Payload);
+            }
+
+            if (changed && compositor.Current is { } frame)
             {
                 _metricsTracker.RecordFrame();
                 FrameReady?.Invoke(frame);
@@ -252,20 +276,6 @@ public sealed class FrameReceiver : IAsyncDisposable
             StreamMetricsSnapshot snapshot = _metricsTracker.GetSnapshot();
             FpsUpdated?.Invoke(snapshot.Fps);
             MetricsUpdated?.Invoke(snapshot);
-        }
-    }
-
-    private BitmapSource? TryDecode(byte[] jpeg)
-    {
-        try
-        {
-            return _decoder(jpeg);
-        }
-        catch (Exception ex) when (ex is NotSupportedException or ArgumentException or IOException or InvalidOperationException
-                                       or System.Runtime.InteropServices.COMException or FileFormatException)
-        {
-            // Khung hỏng: bỏ qua, giữ khung trước trên màn hình.
-            return null;
         }
     }
 

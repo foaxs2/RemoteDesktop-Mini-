@@ -126,10 +126,11 @@
                     Height="28"
                     FontSize="12"
                     SelectedIndex="1"
-                    VerticalContentAlignment="Center">
+                    VerticalContentAlignment="Center"
+                    SelectionChanged="OnQualityChanged">
             <ComboBoxItem Content="Thấp (40%)" />
             <ComboBoxItem Content="Trung bình (60%)" />
-            <ComboBoxItem Content="Cao (85%)" />
+            <ComboBoxItem Content="Cao (80%)" />
           </ComboBox>
         </StackPanel>
 
@@ -179,7 +180,7 @@
           <TextBlock Text=" | " Foreground="#94A3B8" FontSize="12" />
           <TextBlock x:Name="PingText" Text="Ping: -- ms" Foreground="#475569" FontSize="12" />
           <TextBlock Text=" | " Foreground="#94A3B8" FontSize="12" />
-          <TextBlock x:Name="QualityStatusText" Text="JPEG 60%" Foreground="#475569" FontSize="12" />
+          <TextBlock x:Name="QualityStatusText" Text="Vừa · JPEG 60% · 70% · 12 FPS" Foreground="#475569" FontSize="12" />
         </StackPanel>
       </Grid>
     </Border>

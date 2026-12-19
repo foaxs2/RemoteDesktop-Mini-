@@ -132,7 +132,13 @@ public partial class ControllerWindow : Window
             return;
         }
 
+<<<<<<< HEAD
         _sessionToken = sessionToken;
+=======
+        // US27 (TV2): báo Host mức chất lượng đang chọn ngay khi vào phiên.
+        await SendQualityAsync();
+
+>>>>>>> origin/develop
         _frameReceiver = new FrameReceiver(_transportFactory);
         _frameReceiver.FrameReady += OnFrameReady;
         _frameReceiver.MetricsUpdated += metrics => Dispatcher.InvokeAsync(() => UpdateStreamMetrics(metrics));
@@ -156,6 +162,37 @@ public partial class ControllerWindow : Window
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or IOException)
         {
             ConnectionStatusText.Text = ex.Message;
+        }
+    }
+
+    // ---------- US27 (TV2): SET_QUALITY 3 mức Thấp / Vừa / Cao ----------
+
+    private async void OnQualityChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded)
+        {
+            return;
+        }
+
+        await SendQualityAsync();
+    }
+
+    private async Task SendQualityAsync()
+    {
+        StreamQualityPreset preset = StreamQualityPreset.FromIndex(QualityComboBox.SelectedIndex);
+        QualityStatusText.Text = preset.StatusText;
+        if (_closing || _client?.Status != ControllerConnectionStatus.Connected)
+        {
+            return;
+        }
+
+        try
+        {
+            await _client.SendAsync(preset.ToMessage(), _lifetime.Token);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or ObjectDisposedException)
+        {
+            // Mất kết nối: trạng thái đã được ControllerClient báo qua ConnectionError.
         }
     }
 
