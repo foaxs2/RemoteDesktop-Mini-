@@ -168,7 +168,7 @@
 ### US24 — Duyệt và tải tệp từ thư mục chia sẻ Host
 
 * **Ngày:** `2026-12-17`
-* **US / Nhánh:** `US24` (nhánh hiện tại)
+* **US / Nhánh:** `US24`
 * **Đã hoàn thành:**
   * Thêm `SafePathValidator`: từ chối đường dẫn tuyệt đối/traversal, phân giải `ResolveLinkTarget(returnFinalTarget: true)` theo từng thành phần và chỉ cho phép đích thực bên trong root Shared.
   * Mở rộng `FileChannelServer` trên 5002 để xử lý `LIST_DIR`, trả danh sách tên/kích thước/thời gian/loại, xác nhận Host trước `FILE_GET`, gửi tệp theo chunk 8 KB và xác minh phản hồi SHA-256; `FILE_CANCEL` dừng truyền.
