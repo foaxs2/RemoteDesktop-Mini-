@@ -132,13 +132,10 @@ public partial class ControllerWindow : Window
             return;
         }
 
-<<<<<<< HEAD
         _sessionToken = sessionToken;
-=======
         // US27 (TV2): báo Host mức chất lượng đang chọn ngay khi vào phiên.
         await SendQualityAsync();
 
->>>>>>> origin/develop
         _frameReceiver = new FrameReceiver(_transportFactory);
         _frameReceiver.FrameReady += OnFrameReady;
         _frameReceiver.MetricsUpdated += metrics => Dispatcher.InvokeAsync(() => UpdateStreamMetrics(metrics));
