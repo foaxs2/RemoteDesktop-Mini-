@@ -385,21 +385,6 @@ public partial class ControllerWindow : Window
         _closing = true;
         _lifetime.Cancel();
         _uiFrameSlot.Dispose();
-        _processManagerWindow?.Close();
-        _processManagerWindow = null;
-        _sharedDirectoryWindow?.Close();
-        _sharedDirectoryWindow = null;
-        _fileTransferWindow?.Close();
-        _fileTransferWindow = null;
-        _sessionToken = null;
-        if (_processClient is not null)
-        {
-            await _processClient.DisposeAsync();
-        }
-
-        _processClient = null;
-        _screenshotClient = null;
-        _powerClient = null;
         RemoteMouseInput? mouse = _mouse;
         _mouse = null;
         if (mouse is not null)
@@ -416,6 +401,28 @@ public partial class ControllerWindow : Window
 
             await mouse.DisposeAsync();
         }
+
+        // US15: gửi DISCONNECT|Controller đã ngắt kết nối qua kênh 5000 trước khi đóng 3 kênh.
+        if (_client is not null && _client.Status == ControllerConnectionStatus.Connected)
+        {
+            await _client.DisconnectAsync();
+        }
+
+        _processManagerWindow?.Close();
+        _processManagerWindow = null;
+        _sharedDirectoryWindow?.Close();
+        _sharedDirectoryWindow = null;
+        _fileTransferWindow?.Close();
+        _fileTransferWindow = null;
+        _sessionToken = null;
+        if (_processClient is not null)
+        {
+            await _processClient.DisposeAsync();
+        }
+
+        _processClient = null;
+        _screenshotClient = null;
+        _powerClient = null;
 
         if (_frameReceiver is not null)
         {

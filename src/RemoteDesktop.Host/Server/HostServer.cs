@@ -9,11 +9,19 @@ namespace RemoteDesktop.Host.Server;
 public sealed class HostServer : IAsyncDisposable
 {
     public const int DefaultPort = 5000;
+    public const string DefaultHostDisconnectReason = "Host đã ngắt kết nối";
+    public static readonly TimeSpan DefaultPingTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DisconnectSendTimeout = TimeSpan.FromSeconds(2);
 
     private readonly TcpListener _listener;
     private readonly ITransportFactory _transportFactory;
     private readonly ControlSessionHandler _sessionHandler;
+    private readonly TimeSpan _pingTimeout;
+    private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<long, Task> _connections = new();
+    private readonly object _sessionLock = new();
+    private ActiveSession? _activeSession;
+    private int _sessionSlotOccupied;
     private CancellationTokenSource? _shutdown;
     private Task? _acceptLoop;
     private long _nextConnectionId;
@@ -23,12 +31,20 @@ public sealed class HostServer : IAsyncDisposable
         ITransportFactory transportFactory,
         ControlSessionHandler sessionHandler,
         IPAddress? address = null,
-        int port = DefaultPort)
+        int port = DefaultPort,
+        TimeSpan? pingTimeout = null,
+        TimeProvider? timeProvider = null)
     {
         _transportFactory = transportFactory ?? throw new ArgumentNullException(nameof(transportFactory));
         _sessionHandler = sessionHandler ?? throw new ArgumentNullException(nameof(sessionHandler));
         ArgumentOutOfRangeException.ThrowIfLessThan(port, 0);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 65535);
+
+        TimeSpan effectivePingTimeout = pingTimeout ?? DefaultPingTimeout;
+        if (effectivePingTimeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pingTimeout), effectivePingTimeout, "Timeout PING phải > 0.");
+        }
 
         address ??= IPAddress.Any;
         if (address.AddressFamily != AddressFamily.InterNetwork)
@@ -36,6 +52,8 @@ public sealed class HostServer : IAsyncDisposable
             throw new ArgumentException("Host chỉ hỗ trợ địa chỉ IPv4.", nameof(address));
         }
 
+        _pingTimeout = effectivePingTimeout;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _listener = new TcpListener(address, port);
     }
 
@@ -49,7 +67,7 @@ public sealed class HostServer : IAsyncDisposable
     /// </summary>
     public event Action<IPEndPoint, string>? SessionAuthenticated;
 
-    /// <summary>US09: phiên đã xác thực vừa kết thúc (Controller ngắt, lỗi mạng hoặc Host dừng).</summary>
+    /// <summary>US09: phiên đã xác thực vừa kết thúc (Controller ngắt, lỗi mạng, mất PING hoặc Host ngắt/dừng).</summary>
     public event Action<IPEndPoint>? SessionEnded;
 
     public Func<IPEndPoint, ProtocolMessage, CancellationToken, Task>? MessageHandler { get; set; }
@@ -61,6 +79,9 @@ public sealed class HostServer : IAsyncDisposable
     /// Để <c>null</c> thì không gửi (giữ hành vi cũ).
     /// </summary>
     public Func<ProtocolMessage>? ScreenInfoProvider { get; set; }
+
+    /// <summary>US15: có phiên đang hoạt động (đã xác thực hoặc đang chờ chủ máy Cho phép).</summary>
+    public bool HasActiveSession => Volatile.Read(ref _sessionSlotOccupied) != 0;
 
     public IPEndPoint LocalEndpoint =>
         _listener.LocalEndpoint as IPEndPoint
@@ -79,6 +100,64 @@ public sealed class HostServer : IAsyncDisposable
         _started = true;
         _acceptLoop = AcceptConnectionsAsync(_shutdown.Token);
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// US15: ngắt kết nối phiên hiện tại một cách chủ động — gửi <c>DISCONNECT|&lt;lý do&gt;</c>
+    /// qua kênh 5000, đóng sạch phiên, kích hoạt <see cref="SessionEnded"/> và giữ listener sẵn sàng đón phiên mới.
+    /// </summary>
+    public async Task<bool> DisconnectActiveSessionAsync(
+        string reason = DefaultHostDisconnectReason,
+        CancellationToken cancellationToken = default)
+    {
+        ActiveSession? session;
+        lock (_sessionLock)
+        {
+            session = _activeSession;
+        }
+
+        if (session is null)
+        {
+            return false;
+        }
+
+        string normalizedReason = string.IsNullOrWhiteSpace(reason) ? DefaultHostDisconnectReason : reason;
+        bool sentDisconnect = false;
+        if (Interlocked.CompareExchange(ref session.DisconnectSent, 1, 0) == 0)
+        {
+            try
+            {
+                using var sendTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                sendTimeout.CancelAfter(DisconnectSendTimeout);
+                await session.MessageIO
+                    .WriteAsync(ProtocolMessage.FromText(MessageType.Disconnect, normalizedReason), sendTimeout.Token)
+                    .ConfigureAwait(false);
+                sentDisconnect = true;
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException or ProtocolException)
+            {
+                // Socket đã đóng hoặc treo — vẫn tiếp tục hủy phiên để giải phóng tài nguyên.
+            }
+        }
+
+        if (sentDisconnect)
+        {
+            // Chờ ngắn để Controller đọc xong gói DISCONNECT và tự đóng tránh bị TCP RST.
+            try
+            {
+                await session.Completion.Task
+                    .WaitAsync(TimeSpan.FromMilliseconds(250), cancellationToken)
+                    .ConfigureAwait(false);
+                return true;
+            }
+            catch (TimeoutException)
+            {
+            }
+        }
+
+        session.Cancel();
+        await session.Completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     private async Task AcceptConnectionsAsync(CancellationToken cancellationToken)
@@ -110,6 +189,20 @@ public sealed class HostServer : IAsyncDisposable
         {
             IPEndPoint remoteEndpoint = (IPEndPoint)client.Client.RemoteEndPoint!;
             bool authenticated = false;
+            bool slotAcquired = false;
+            ActiveSession? session = null;
+            CancellationTokenRegistration closeOnCancel = default;
+
+            bool TryAcquireSlot()
+            {
+                if (Interlocked.CompareExchange(ref _sessionSlotOccupied, 1, 0) == 0)
+                {
+                    slotAcquired = true;
+                    return true;
+                }
+
+                return false;
+            }
 
             try
             {
@@ -126,8 +219,17 @@ public sealed class HostServer : IAsyncDisposable
                     return;
                 }
 
+                // US15: đang có phiên hoạt động (hoặc đang chiếm slot chờ Cho phép) → trả BUSY và đóng ngay.
+                if (Volatile.Read(ref _sessionSlotOccupied) != 0)
+                {
+                    await messageIO.WriteAsync(ProtocolMessage.Empty(MessageType.Busy), cancellationToken)
+                        .ConfigureAwait(false);
+                    LogMessage?.Invoke($"Từ chối {remoteEndpoint.Address}: Host đang có phiên khác hoạt động (BUSY).");
+                    return;
+                }
+
                 string? sessionToken = await _sessionHandler
-                    .AuthenticateAsync(remoteEndpoint, messageIO, firstMessage, cancellationToken)
+                    .AuthenticateAsync(remoteEndpoint, messageIO, firstMessage, TryAcquireSlot, cancellationToken)
                     .ConfigureAwait(false);
                 if (sessionToken is null)
                 {
@@ -139,25 +241,53 @@ public sealed class HostServer : IAsyncDisposable
                     await messageIO.WriteAsync(screenInfo(), cancellationToken).ConfigureAwait(false);
                 }
 
+                session = new ActiveSession(
+                    remoteEndpoint,
+                    messageIO,
+                    client,
+                    _timeProvider,
+                    _pingTimeout,
+                    cancellationToken,
+                    OnPingTimeout);
+
+                lock (_sessionLock)
+                {
+                    _activeSession = session;
+                }
+
+                closeOnCancel = session.LifetimeToken.Register(static state => CloseClientSafely((TcpClient)state!), client);
+                session.StartWatchdog();
+
                 LogMessage?.Invoke($"Controller {remoteEndpoint.Address} đã kết nối");
                 authenticated = true;
                 SessionAuthenticated?.Invoke(remoteEndpoint, sessionToken);
 
-                while (!cancellationToken.IsCancellationRequested)
+                CancellationToken sessionTokenCt = session.LifetimeToken;
+                while (!sessionTokenCt.IsCancellationRequested)
                 {
                     ProtocolMessage? message = await messageIO
-                        .ReadAsync(isAuthenticated: true, cancellationToken)
+                        .ReadAsync(isAuthenticated: true, sessionTokenCt)
                         .ConfigureAwait(false);
 
-                    if (message is null || message.Type == MessageType.Disconnect)
+                    if (message is null)
                     {
+                        return;
+                    }
+
+                    if (message.Type == MessageType.Disconnect)
+                    {
+                        string reason = message.GetText().Trim();
+                        LogMessage?.Invoke(string.IsNullOrEmpty(reason)
+                            ? $"Controller {remoteEndpoint.Address} đã ngắt kết nối."
+                            : $"Controller {remoteEndpoint.Address} đã ngắt kết nối: {reason}");
                         return;
                     }
 
                     if (message.Type == MessageType.Ping)
                     {
+                        session.RecordPing();
                         await messageIO
-                            .WriteAsync(new ProtocolMessage(MessageType.Pong, message.Payload), cancellationToken)
+                            .WriteAsync(new ProtocolMessage(MessageType.Pong, message.Payload), sessionTokenCt)
                             .ConfigureAwait(false);
                     }
                     else if (MessageResponseHandler is not null)
@@ -165,32 +295,41 @@ public sealed class HostServer : IAsyncDisposable
                         ProtocolMessage? response = await MessageResponseHandler(
                             remoteEndpoint,
                             message,
-                            cancellationToken).ConfigureAwait(false);
+                            sessionTokenCt).ConfigureAwait(false);
                         if (response is not null)
                         {
-                            await messageIO.WriteAsync(response, cancellationToken).ConfigureAwait(false);
+                            await messageIO.WriteAsync(response, sessionTokenCt).ConfigureAwait(false);
                         }
                         else if (MessageHandler is not null)
                         {
-                            await MessageHandler(remoteEndpoint, message, cancellationToken).ConfigureAwait(false);
+                            await MessageHandler(remoteEndpoint, message, sessionTokenCt).ConfigureAwait(false);
                         }
                     }
                     else if (MessageHandler is not null)
                     {
-                        await MessageHandler(remoteEndpoint, message, cancellationToken).ConfigureAwait(false);
+                        await MessageHandler(remoteEndpoint, message, sessionTokenCt).ConfigureAwait(false);
                     }
                 }
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || session?.LifetimeToken.IsCancellationRequested == true)
             {
             }
             catch (IOException ex)
             {
-                ConnectionError?.Invoke(ex);
+                if (session?.LifetimeToken.IsCancellationRequested != true)
+                {
+                    ConnectionError?.Invoke(ex);
+                }
             }
             catch (SocketException ex)
             {
-                ConnectionError?.Invoke(ex);
+                if (session?.LifetimeToken.IsCancellationRequested != true)
+                {
+                    ConnectionError?.Invoke(ex);
+                }
+            }
+            catch (ObjectDisposedException) when (session?.LifetimeToken.IsCancellationRequested == true)
+            {
             }
             catch (ProtocolException ex)
             {
@@ -198,11 +337,55 @@ public sealed class HostServer : IAsyncDisposable
             }
             finally
             {
+                closeOnCancel.Dispose();
+
+                if (session is not null)
+                {
+                    lock (_sessionLock)
+                    {
+                        if (ReferenceEquals(_activeSession, session))
+                        {
+                            _activeSession = null;
+                        }
+                    }
+
+                    session.DisposeTimer();
+                }
+
+                if (slotAcquired)
+                {
+                    Interlocked.Exchange(ref _sessionSlotOccupied, 0);
+                }
+
                 if (authenticated)
                 {
                     SessionEnded?.Invoke(remoteEndpoint);
                 }
+
+                if (session is not null)
+                {
+                    session.MarkCompleted();
+                    session.DisposeLifetime();
+                }
             }
+        }
+    }
+
+    private void OnPingTimeout(ActiveSession session)
+    {
+        LogMessage?.Invoke(
+            $"Controller {session.RemoteEndpoint.Address} mất tín hiệu PING quá {_pingTimeout.TotalSeconds:0.#} giây, tự động ngắt phiên.");
+        session.Cancel();
+    }
+
+    private static void CloseClientSafely(TcpClient client)
+    {
+        try
+        {
+            client.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 
@@ -241,5 +424,129 @@ public sealed class HostServer : IAsyncDisposable
 
         _shutdown.Dispose();
         _started = false;
+    }
+
+    private sealed class ActiveSession
+    {
+        private readonly TimeProvider _timeProvider;
+        private readonly TimeSpan _pingTimeout;
+        private readonly Action<ActiveSession> _onTimeout;
+        private readonly CancellationTokenSource _lifetime;
+        private readonly object _timerLock = new();
+        private ITimer? _watchdog;
+        private long _lastPingTimestamp;
+        private bool _timerDisposed;
+
+        public ActiveSession(
+            IPEndPoint remoteEndpoint,
+            MessageIO messageIO,
+            TcpClient client,
+            TimeProvider timeProvider,
+            TimeSpan pingTimeout,
+            CancellationToken shutdownToken,
+            Action<ActiveSession> onTimeout)
+        {
+            RemoteEndpoint = remoteEndpoint;
+            MessageIO = messageIO;
+            Client = client;
+            _timeProvider = timeProvider;
+            _pingTimeout = pingTimeout;
+            _onTimeout = onTimeout;
+            _lifetime = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
+            _lastPingTimestamp = timeProvider.GetTimestamp();
+        }
+
+        public IPEndPoint RemoteEndpoint { get; }
+
+        public MessageIO MessageIO { get; }
+
+        public TcpClient Client { get; }
+
+        public CancellationToken LifetimeToken => _lifetime.Token;
+
+        public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int DisconnectSent;
+
+        public void StartWatchdog()
+        {
+            lock (_timerLock)
+            {
+                if (_timerDisposed)
+                {
+                    return;
+                }
+
+                _watchdog = _timeProvider.CreateTimer(
+                    static state => ((ActiveSession)state!).CheckTimeout(),
+                    this,
+                    _pingTimeout,
+                    Timeout.InfiniteTimeSpan);
+            }
+        }
+
+        public void RecordPing()
+        {
+            Interlocked.Exchange(ref _lastPingTimestamp, _timeProvider.GetTimestamp());
+            lock (_timerLock)
+            {
+                if (_timerDisposed || _watchdog is null)
+                {
+                    return;
+                }
+
+                _watchdog.Change(_pingTimeout, Timeout.InfiniteTimeSpan);
+            }
+        }
+
+        public void Cancel()
+        {
+            try
+            {
+                _lifetime.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        public void DisposeTimer()
+        {
+            ITimer? timer;
+            lock (_timerLock)
+            {
+                _timerDisposed = true;
+                timer = _watchdog;
+                _watchdog = null;
+            }
+
+            timer?.Dispose();
+        }
+
+        public void MarkCompleted() => Completion.TrySetResult();
+
+        public void DisposeLifetime() => _lifetime.Dispose();
+
+        private void CheckTimeout()
+        {
+            long lastPing = Interlocked.Read(ref _lastPingTimestamp);
+            TimeSpan elapsed = _timeProvider.GetElapsedTime(lastPing);
+            if (elapsed >= _pingTimeout)
+            {
+                _onTimeout(this);
+                return;
+            }
+
+            TimeSpan remaining = _pingTimeout - elapsed;
+            lock (_timerLock)
+            {
+                if (_timerDisposed || _watchdog is null)
+                {
+                    return;
+                }
+
+                _watchdog.Change(remaining > TimeSpan.Zero ? remaining : TimeSpan.FromMilliseconds(1), Timeout.InfiniteTimeSpan);
+            }
+        }
     }
 }

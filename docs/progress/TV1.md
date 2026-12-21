@@ -8,14 +8,42 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US21` (NoDelay=true kênh 5000, drop khung cũ Host/Controller, bỏ qua khung không đổi bằng pixel sampling, hiển thị `FPS` / `KB/s` / `Ping` trên StatusBar) — chờ test tay đo số liệu & tạo PR vào `develop`
-* **Nhánh Git hiện tại:** `feature/US21-perf`
-* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln -c Release` (0 Warning, 0 Error) · `dotnet test -c Release` (207/207 passed; US21 19/19)
-* **Bước tiếp theo khi mở phiên mới:** Chạy kiểm thử thủ công 2 máy (hoặc LAN/localhost) xác nhận StatusBar (`FPS`, `KB/s`, `Ping`) và băng thông giảm về `0.0 KB/s` khi Host đứng yên, tạo PR vào `develop`; sau đó sang `US15` / `US30` / `US32`.
+* **US đang làm / vừa xong:** Vừa hoàn thành `US15` (Khóa IP 60s sau 5 lần sai mật khẩu, giới hạn 1 phiên hoạt động `BUSY`, tự dọn tài nguyên khi mất `PING` quá 15s, ngắt kết nối chủ động gửi `DISCONNECT|<lý do>`) — chờ test tay trên app WPF & tạo PR vào `develop`
+* **Nhánh Git hiện tại:** `feature/US15-session-security`
+* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln -c Release` (0 Warning, 0 Error) · `dotnet test -c Release` (261/261 passed; US15 10/10)
+* **Bước tiếp theo khi mở phiên mới:** Chạy kiểm thử thủ công US15 trên app WPF, commit/push tạo PR vào `develop`; sau đó sang `US30` / `US32`.
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US15 — Bảo mật phiên: Khóa IP 60s, giới hạn 1 phiên (`BUSY`), timeout `PING` 15s và `DISCONNECT`
+
+* **Ngày:** `2026-12-21`
+* **US / Nhánh:** `US15` (`feature/US15-session-security`)
+* **Đã hoàn thành:**
+  * Giữ nguyên public contract đã khóa của `RemoteDesktop.Core/Protocol` (không sửa file nào trong `Core`).
+  * `src/RemoteDesktop.Host/Server/AuthRateLimiter.cs` (mới): đếm số lần nhập sai mật khẩu theo IP (thread-safe, chuẩn hóa IPv4-mapped IPv6), hỗ trợ inject `TimeProvider` để unit test không phải sleep thật; sai 5 lần liên tiếp → khóa IP 60s và trả số giây còn lại (> 0); hết thời gian khóa hoặc xác thực thành công thì reset bộ đếm.
+  * `src/RemoteDesktop.Host/Server/ControlSessionHandler.cs` (sửa): giữ nguyên chữ ký constructor/method cũ; bổ sung constructor nhận `AuthRateLimiter` dùng chung (tránh reset bộ đếm khi đổi mật khẩu) và overload `internal` nhận callback chiếm slot phiên atomically. Sai lần 1–4 trả `AUTH_FAIL|Sai mật khẩu`; sai lần 5 hoặc đang trong thời gian khóa trả `AUTH_LOCKED|<số giây còn khóa>`.
+  * `src/RemoteDesktop.Host/Server/HostServer.cs` (sửa):
+    * Giới hạn chỉ 1 phiên hoạt động (`_sessionSlotOccupied` + `ActiveSession`): khi đang có phiên hoạt động hoặc đang chờ `AUTH_PENDING`, kết nối thứ 2 nhận ngay gói `BUSY` (payload trống) và đóng kết nối, không ảnh hưởng phiên 1; luôn giải phóng slot an toàn trong `finally`.
+    * Theo dõi thời điểm nhận `PING` cuối cùng trên kênh 5000 (timeout mặc định `15s`, hỗ trợ cấu hình + `TimeProvider` qua `CreateTimer`); quá 15s không có `PING` → tự hủy phiên, đóng socket để ngắt ngay `ReadAsync`, kích hoạt `SessionEnded` (dọn cả kênh 5001/5002) và đưa Host về Chờ mà không rò rỉ tài nguyên.
+    * Bổ sung `DisconnectActiveSessionAsync(reason = "Host đã ngắt kết nối")`: gửi `DISCONNECT|<lý do>` qua kênh 5000, chờ ngắn tối đa 250 ms để Controller đọc xong và đóng (tránh TCP RST), sau đó hủy phiên, kích hoạt `SessionEnded` và giữ listener mở sẵn sàng nhận phiên mới.
+    * Nhận `DISCONNECT|<lý do>` từ Controller thì ghi log lý do và đóng sạch phiên.
+  * `src/RemoteDesktop.Controller/Client/ControllerClient.cs` (sửa):
+    * Bổ sung `DisconnectAsync(reason = "Controller đã ngắt kết nối")`: gửi `DISCONNECT|<lý do>` qua kênh 5000 và chờ ngắn tối đa 250 ms để Host đọc xong (tránh TCP RST trên Windows) trước khi đóng luồng; không phát `ConnectionError` giả khi chủ động ngắt.
+    * Hiển thị thông báo tiếng Việt rõ ràng cho `AUTH_LOCKED` (kèm số giây còn khóa), `BUSY` (`"Host đang có phiên khác hoạt động"`), và `DISCONNECT` (kèm lý do từ Host).
+  * `src/RemoteDesktop.App/Views/HostWindow.xaml.cs` (**file của TV3**, sửa tối thiểu): dùng chung field `_rateLimiter` khi tạo `ControlSessionHandler`; nút Ngắt kết nối gọi `_hostServer.DisconnectActiveSessionAsync()` thay vì restart toàn bộ listener.
+  * `src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs` (**file của TV3**, sửa tối thiểu): trong `CleanupAsync()`, gọi `_client.DisconnectAsync()` ngay sau khi flush chuột và **trước khi** đóng kênh hình (`_frameReceiver`) và các cửa sổ kênh file.
+  * `src/RemoteDesktop.Tests/AuthAndRateLimitTests.cs` (mới, 10 test cases): phủ đủ `AuthRateLimiter` (khóa 60s sau 5 lần sai, hết hạn mở lại, IP khác không ảnh hưởng, reset khi thành công, thread-safe), tích hợp `AUTH_LOCKED|<số giây>` qua `HostServer`/`ControllerClient`, reset sau đăng nhập đúng, `BUSY` khi phiên 1 đang chạy hoặc đang `AUTH_PENDING` và mở lại sau khi phiên 1 kết thúc, mất `PING` quá 15s (dùng `ManualTimeProvider` có `ITimer`, xác nhận `SessionEnded` dọn cả `VideoStreamServer` và `FileChannelServer` rồi nhận phiên mới), và `DISCONNECT|<lý do>` từ cả Host lẫn Controller.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release` (261/261 passed; US15 10/10).
+* **Cần thành viên tự kiểm tra (Manual, 2 máy / localhost):**
+  1. Thử nhập sai mật khẩu 5 lần liên tiếp trên Controller → lần 5 (và khi thử lại ngay) báo tạm khóa IP kèm số giây còn lại; chờ hết 60s (hoặc thử từ IP khác) kết nối lại bình thường.
+  2. Mở 1 phiên đang điều khiển, dùng máy/cửa sổ Controller thứ 2 kết nối vào cùng Host → báo `"Host đang có phiên khác hoạt động"` và phiên 1 không bị gián đoạn.
+  3. Bấm Ngắt kết nối trên Host (rồi lặp lại bằng nút Ngắt/đóng cửa sổ trên Controller) → bên còn lại nhận thông báo `DISCONNECT` rõ ràng, Host quay về trạng thái `"Đang chờ kết nối"` và nhận lại phiên mới bình thường.
+* **Ghi chú / Việc còn dở:** Chưa tự chạy app WPF; chờ người dùng kiểm thử thủ công và mở PR vào `develop`.
+
+---
 
 ### US21 — Tối ưu độ trễ, bỏ khung cũ, bỏ qua khung không đổi và StatusBar hiệu năng
 

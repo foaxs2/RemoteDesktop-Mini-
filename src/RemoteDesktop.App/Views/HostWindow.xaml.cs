@@ -33,6 +33,7 @@ public partial class HostWindow : Window
     private readonly string? _startupError;
     private readonly string _fingerprint = string.Empty;
     private readonly SemaphoreSlim _serverLock = new(1, 1);
+    private readonly AuthRateLimiter _rateLimiter = new();
     private string _currentPassword = string.Empty;
     private string _sharedFolder;
     private bool _isConnected;
@@ -140,7 +141,7 @@ public partial class HostWindow : Window
 
     private async Task StartControlServerLockedAsync()
     {
-        var sessionHandler = new ControlSessionHandler(_currentPassword, AskPermissionAsync);
+        var sessionHandler = new ControlSessionHandler(_currentPassword, AskPermissionAsync, _rateLimiter);
         var server = new HostServer(_transportFactory!, sessionHandler);
         var processService = new ProcessService();
         var screenshotService = new ScreenshotService();
@@ -526,12 +527,11 @@ public partial class HostWindow : Window
 
     private async void OnDisconnectClick(object sender, RoutedEventArgs e)
     {
-        if (_isConnected)
+        if (_isConnected && _hostServer is not null)
         {
-            UpdateConnectionStatus(isConnected: false, statusText: "Đã ngắt kết nối");
+            UpdateConnectionStatus(isConnected: false, statusText: "Đang chờ kết nối");
             AppendLog("Chủ máy đã ngắt kết nối phiên hiện tại.");
-            _videoServer?.SetSessionToken(null);
-            await RestartControlServerAsync();
+            await _hostServer.DisconnectActiveSessionAsync();
         }
         else
         {
