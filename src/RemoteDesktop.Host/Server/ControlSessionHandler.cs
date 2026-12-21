@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using RemoteDesktop.Core.Protocol;
 using RemoteDesktop.Core.Security;
@@ -8,16 +9,25 @@ public sealed class ControlSessionHandler
 {
     private readonly string _password;
     private readonly Func<IPEndPoint, CancellationToken, Task<bool>> _askPermission;
+    private readonly AuthRateLimiter _rateLimiter;
 
     public ControlSessionHandler(
         Func<IPEndPoint, CancellationToken, Task<bool>> askPermission)
-        : this(PasswordHelper.GeneratePassword(), askPermission)
+        : this(PasswordHelper.GeneratePassword(), askPermission, rateLimiter: null)
     {
     }
 
     public ControlSessionHandler(
         string password,
         Func<IPEndPoint, CancellationToken, Task<bool>> askPermission)
+        : this(password, askPermission, rateLimiter: null)
+    {
+    }
+
+    public ControlSessionHandler(
+        string password,
+        Func<IPEndPoint, CancellationToken, Task<bool>> askPermission,
+        AuthRateLimiter? rateLimiter)
     {
         if (!PasswordHelper.IsValidPassword(password))
         {
@@ -26,15 +36,26 @@ public sealed class ControlSessionHandler
 
         _password = password;
         _askPermission = askPermission ?? throw new ArgumentNullException(nameof(askPermission));
+        _rateLimiter = rateLimiter ?? new AuthRateLimiter();
         SessionPassword = password;
     }
 
     public string SessionPassword { get; }
 
-    public async Task<string?> AuthenticateAsync(
+    public AuthRateLimiter RateLimiter => _rateLimiter;
+
+    public Task<string?> AuthenticateAsync(
         IPEndPoint controller,
         MessageIO messageIO,
         ProtocolMessage authMessage,
+        CancellationToken cancellationToken = default) =>
+        AuthenticateAsync(controller, messageIO, authMessage, tryAcquireSlot: null, cancellationToken);
+
+    internal async Task<string?> AuthenticateAsync(
+        IPEndPoint controller,
+        MessageIO messageIO,
+        ProtocolMessage authMessage,
+        Func<bool>? tryAcquireSlot,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(controller);
@@ -48,10 +69,37 @@ public sealed class ControlSessionHandler
                 "Lệnh đầu tiên phải là AUTH.");
         }
 
+        if (_rateLimiter.IsLockedOut(controller.Address, out int lockedRemainingSeconds))
+        {
+            await SendAuthLockedAsync(messageIO, lockedRemainingSeconds, cancellationToken)
+                .ConfigureAwait(false);
+            return null;
+        }
+
         if (!PasswordHelper.VerifyPassword(_password, authMessage.GetText()))
         {
+            int newLockSeconds = _rateLimiter.RegisterFailure(controller.Address);
+            if (newLockSeconds > 0)
+            {
+                await SendAuthLockedAsync(messageIO, newLockSeconds, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await messageIO.WriteAsync(
+                    ProtocolMessage.FromText(MessageType.AuthFail, "Sai mật khẩu"),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            return null;
+        }
+
+        _rateLimiter.Reset(controller.Address);
+
+        if (tryAcquireSlot is not null && !tryAcquireSlot())
+        {
             await messageIO.WriteAsync(
-                ProtocolMessage.FromText(MessageType.AuthFail, "Sai mật khẩu"),
+                ProtocolMessage.Empty(MessageType.Busy),
                 cancellationToken).ConfigureAwait(false);
             return null;
         }
@@ -75,4 +123,14 @@ public sealed class ControlSessionHandler
             cancellationToken).ConfigureAwait(false);
         return sessionToken;
     }
+
+    private static Task SendAuthLockedAsync(
+        MessageIO messageIO,
+        int remainingSeconds,
+        CancellationToken cancellationToken) =>
+        messageIO.WriteAsync(
+            ProtocolMessage.FromText(
+                MessageType.AuthLocked,
+                remainingSeconds.ToString(CultureInfo.InvariantCulture)),
+            cancellationToken);
 }

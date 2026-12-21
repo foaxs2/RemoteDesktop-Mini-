@@ -30,9 +30,11 @@ public sealed class ConnectionStatusChangedEventArgs(
 public sealed class ControllerClient : IAsyncDisposable
 {
     public const int DefaultPort = 5000;
+    public const string DefaultControllerDisconnectReason = "Controller đã ngắt kết nối";
     public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(3);
     public static readonly TimeSpan HeartbeatTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan DisconnectSendTimeout = TimeSpan.FromSeconds(2);
 
     private readonly ITransportFactory _transportFactory;
     private readonly SemaphoreSlim _connectLock = new(1, 1);
@@ -46,6 +48,7 @@ public sealed class ControllerClient : IAsyncDisposable
     private int _pendingResponseType = -1;
     private long _lastPongTimestamp;
     private int _status;
+    private int _disconnecting;
     private int _disposed;
 
     public ControllerClient(ITransportFactory transportFactory)
@@ -201,6 +204,76 @@ public sealed class ControllerClient : IAsyncDisposable
         return _messageIO.WriteAsync(message, cancellationToken);
     }
 
+    /// <summary>
+    /// US15: chủ động ngắt kết nối — gửi <c>DISCONNECT|&lt;lý do&gt;</c> qua kênh 5000 trước khi đóng luồng.
+    /// </summary>
+    public async Task DisconnectAsync(
+        string reason = DefaultControllerDisconnectReason,
+        CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || Interlocked.Exchange(ref _disconnecting, 1) != 0)
+        {
+            return;
+        }
+
+        string normalizedReason = string.IsNullOrWhiteSpace(reason) ? DefaultControllerDisconnectReason : reason;
+        MessageIO? messageIO = _messageIO;
+        bool sentDisconnect = false;
+        if (Status == ControllerConnectionStatus.Connected && messageIO is not null)
+        {
+            try
+            {
+                using var sendTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                sendTimeout.CancelAfter(DisconnectSendTimeout);
+                await messageIO
+                    .WriteAsync(ProtocolMessage.FromText(MessageType.Disconnect, normalizedReason), sendTimeout.Token)
+                    .ConfigureAwait(false);
+                sentDisconnect = true;
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException or ProtocolException)
+            {
+                // Best-effort trước khi đóng kênh.
+            }
+        }
+
+        if (sentDisconnect && _receiveTask is not null)
+        {
+            // Chờ ngắn để Host đọc gói DISCONNECT và đóng trước (tránh gửi TCP RST làm mất gói trên Windows).
+            try
+            {
+                await _receiveTask.WaitAsync(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+            }
+        }
+
+        _connectionLifetime?.Cancel();
+        Volatile.Read(ref _pendingRequest)?.TrySetException(new IOException(normalizedReason));
+        _authenticationCompletion?.TrySetException(new IOException(normalizedReason));
+
+        if (_heartbeatTask is not null)
+        {
+            await _heartbeatTask.ConfigureAwait(false);
+        }
+
+        messageIO?.Dispose();
+        if (_receiveTask is not null)
+        {
+            await _receiveTask.ConfigureAwait(false);
+        }
+
+        _messageIO = null;
+        SessionToken = null;
+        if (Status != ControllerConnectionStatus.Disconnected)
+        {
+            SetStatus(ControllerConnectionStatus.Disconnected, normalizedReason);
+        }
+    }
+
     public async Task<ProtocolMessage> RequestAsync(
         ProtocolMessage request,
         MessageType responseType,
@@ -289,7 +362,11 @@ public sealed class ControllerClient : IAsyncDisposable
 
                 if (message is null)
                 {
-                    HandleConnectionLost("Host đã ngắt kết nối.");
+                    if (Volatile.Read(ref _disconnecting) == 0)
+                    {
+                        HandleConnectionLost("Host đã ngắt kết nối.");
+                    }
+
                     return;
                 }
 
@@ -317,16 +394,31 @@ public sealed class ControllerClient : IAsyncDisposable
                     RejectAuthentication("Chủ máy đã từ chối yêu cầu kết nối.");
                     return;
                 }
-                else if (message.Type is MessageType.AuthLocked or MessageType.Busy)
+                else if (message.Type == MessageType.AuthLocked)
                 {
-                    RejectAuthentication(message.GetText().Length == 0
-                        ? "Host hiện không thể nhận kết nối."
-                        : message.GetText());
+                    string raw = message.GetText().Trim();
+                    string text = int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) && seconds > 0
+                        ? $"IP bị tạm khóa do nhập sai mật khẩu quá 5 lần. Vui lòng thử lại sau {seconds} giây."
+                        : string.IsNullOrEmpty(raw)
+                            ? "IP bị tạm khóa do nhập sai mật khẩu quá nhiều lần."
+                            : $"IP bị tạm khóa: {raw}";
+                    RejectAuthentication(text);
+                    return;
+                }
+                else if (message.Type == MessageType.Busy)
+                {
+                    RejectAuthentication("Host đang có phiên khác hoạt động");
                     return;
                 }
                 else if (Status != ControllerConnectionStatus.Connected)
                 {
                     HandleConnectionLost("Host gửi lệnh trước khi xác thực hoàn tất.");
+                    return;
+                }
+                else if (message.Type == MessageType.Disconnect)
+                {
+                    string reason = message.GetText().Trim();
+                    HandleConnectionLost(string.IsNullOrEmpty(reason) ? "Host đã ngắt kết nối." : reason);
                     return;
                 }
                 else if (message.Type == MessageType.Pong)
@@ -349,7 +441,7 @@ public sealed class ControllerClient : IAsyncDisposable
         }
         catch (IOException)
         {
-            if (!cancellationToken.IsCancellationRequested)
+            if (!cancellationToken.IsCancellationRequested && Volatile.Read(ref _disconnecting) == 0)
             {
                 HandleConnectionLost("Mất kết nối với Host.");
             }
@@ -360,7 +452,7 @@ public sealed class ControllerClient : IAsyncDisposable
         }
         catch (SocketException)
         {
-            if (!cancellationToken.IsCancellationRequested)
+            if (!cancellationToken.IsCancellationRequested && Volatile.Read(ref _disconnecting) == 0)
             {
                 HandleConnectionLost("Mất kết nối với Host.");
             }
