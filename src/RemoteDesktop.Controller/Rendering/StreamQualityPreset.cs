@@ -19,9 +19,19 @@ public sealed record StreamQualityPreset(string Name, float Quality, float Scale
     public static StreamQualityPreset FromIndex(int index) =>
         index >= 0 && index < All.Count ? All[index] : Medium;
 
-    public ProtocolMessage ToMessage() => ProtocolMessage.FromText(
-        MessageType.SetQuality,
-        string.Create(CultureInfo.InvariantCulture, $"{Quality:0.##}|{Scale:0.##}|{Fps}"));
+    /// <param name="monitor">US28: số màn hình muốn xem (1..16); <c>null</c> = giữ màn đang xem.</param>
+    public ProtocolMessage ToMessage(int? monitor = null)
+    {
+        if (monitor is < 1 or > HostScreenInfo.MaxMonitors)
+        {
+            throw new ArgumentOutOfRangeException(nameof(monitor), monitor, "Số màn hình phải trong khoảng 1..16.");
+        }
+
+        string payload = string.Create(CultureInfo.InvariantCulture, $"{Quality:0.##}|{Scale:0.##}|{Fps}");
+        return ProtocolMessage.FromText(
+            MessageType.SetQuality,
+            monitor is { } m ? string.Create(CultureInfo.InvariantCulture, $"{payload}|{m}") : payload);
+    }
 
     /// <summary>Nhãn ngắn cho StatusBar, ví dụ <c>Vừa · JPEG 60% · 70% · 12 FPS</c>.</summary>
     public string StatusText => string.Create(

@@ -3,10 +3,15 @@ using RemoteDesktop.Core.Protocol;
 
 namespace RemoteDesktop.Controller.Rendering;
 
-/// <summary>Độ phân giải vật lý màn hình Host, nhận qua <c>SCREEN_INFO|rộng|cao</c>.</summary>
-public readonly record struct HostScreenInfo(int Width, int Height)
+/// <summary>
+/// Độ phân giải vật lý màn hình Host đang xem, nhận qua <c>SCREEN_INFO|rộng|cao</c> (US12)
+/// hoặc <c>SCREEN_INFO|rộng|cao|màn đang xem|số màn</c> (US28 — Host có nhiều màn hình).
+/// </summary>
+public readonly record struct HostScreenInfo(int Width, int Height, int CurrentMonitor = 1, int MonitorCount = 1)
 {
-    /// <summary>Phân tích payload <c>SCREEN_INFO</c> (ví dụ <c>1920|1080</c>).</summary>
+    public const int MaxMonitors = 16;
+
+    /// <summary>Phân tích payload <c>SCREEN_INFO</c> (ví dụ <c>1920|1080</c> hoặc <c>1920|1080|2|2</c>).</summary>
     public static bool TryParse(string? payload, out HostScreenInfo info)
     {
         info = default;
@@ -16,7 +21,7 @@ public readonly record struct HostScreenInfo(int Width, int Height)
         }
 
         string[] parts = payload.Split('|');
-        if (parts.Length != 2 ||
+        if (parts.Length is not (2 or 4) ||
             !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int width) ||
             !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int height) ||
             width is < 1 or > 16384 ||
@@ -25,7 +30,18 @@ public readonly record struct HostScreenInfo(int Width, int Height)
             return false;
         }
 
-        info = new HostScreenInfo(width, height);
+        int current = 1;
+        int count = 1;
+        if (parts.Length == 4 &&
+            (!int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out current) ||
+             !int.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out count) ||
+             count is < 1 or > MaxMonitors ||
+             current < 1 || current > count))
+        {
+            return false;
+        }
+
+        info = new HostScreenInfo(width, height, current, count);
         return true;
     }
 

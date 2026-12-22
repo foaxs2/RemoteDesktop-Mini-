@@ -174,7 +174,8 @@ public partial class ControllerWindow : Window
         await SendQualityAsync();
     }
 
-    private async Task SendQualityAsync()
+    /// <param name="monitor">US28: số màn hình muốn xem; <c>null</c> = giữ màn đang xem.</param>
+    private async Task SendQualityAsync(int? monitor = null)
     {
         StreamQualityPreset preset = StreamQualityPreset.FromIndex(QualityComboBox.SelectedIndex);
         QualityStatusText.Text = preset.StatusText;
@@ -185,7 +186,7 @@ public partial class ControllerWindow : Window
 
         try
         {
-            await _client.SendAsync(preset.ToMessage(), _lifetime.Token);
+            await _client.SendAsync(preset.ToMessage(monitor), _lifetime.Token);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or ObjectDisposedException)
         {
@@ -245,9 +246,60 @@ public partial class ControllerWindow : Window
             Dispatcher.InvokeAsync(() =>
             {
                 _hostScreen = info;
-                ResolutionText.Text = $"Độ phân giải Host: {info.Width}×{info.Height}";
+                ResolutionText.Text = info.MonitorCount > 1
+                    ? $"Màn hình {info.CurrentMonitor}/{info.MonitorCount} · {info.Width}×{info.Height}"
+                    : $"Độ phân giải Host: {info.Width}×{info.Height}";
+                UpdateMonitorChoices(info);
             });
         }
+    }
+
+    // ---------- US28 (TV2): chọn màn hình của Host ----------
+
+    private bool _updatingMonitorChoices;
+
+    /// <summary>Đồng bộ ComboBox Màn hình theo SCREEN_INFO (không gửi lệnh ngược lại Host).</summary>
+    private void UpdateMonitorChoices(HostScreenInfo info)
+    {
+        _updatingMonitorChoices = true;
+        try
+        {
+            if (MonitorComboBox.Items.Count != info.MonitorCount)
+            {
+                MonitorComboBox.Items.Clear();
+                for (int i = 1; i <= info.MonitorCount; i++)
+                {
+                    MonitorComboBox.Items.Add($"Màn hình {i}");
+                }
+            }
+
+            MonitorComboBox.SelectedIndex = info.CurrentMonitor - 1;
+            Visibility visibility = info.MonitorCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+            MonitorComboBox.Visibility = visibility;
+            MonitorLabel.Visibility = visibility;
+        }
+        finally
+        {
+            _updatingMonitorChoices = false;
+        }
+    }
+
+    private async void OnMonitorChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingMonitorChoices || MonitorComboBox.SelectedIndex < 0 || _hostScreen is not { } host)
+        {
+            return;
+        }
+
+        int monitor = MonitorComboBox.SelectedIndex + 1;
+        if (monitor == host.CurrentMonitor)
+        {
+            return;
+        }
+
+        // Nhả nút chuột đang giữ trước khi đổi màn hình để Host không bị kẹt kéo thả giữa 2 màn.
+        _mouse?.ReleaseAll();
+        await SendQualityAsync(monitor);
     }
 
     /// <summary>Quy đổi vị trí chuột trên ScreenView sang pixel Host; khi đang giữ nút thì kẹp về mép ảnh.</summary>

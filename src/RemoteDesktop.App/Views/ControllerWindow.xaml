@@ -132,6 +132,22 @@
             <ComboBoxItem Content="Trung bình (60%)" />
             <ComboBoxItem Content="Cao (80%)" />
           </ComboBox>
+
+          <!-- US28 (TV2): chọn màn hình của Host, chỉ hiện khi Host có từ 2 màn hình. -->
+          <TextBlock x:Name="MonitorLabel"
+                     Text="Màn hình:"
+                     Foreground="#475569"
+                     FontSize="12"
+                     VerticalAlignment="Center"
+                     Margin="12,0,8,0"
+                     Visibility="Collapsed" />
+          <ComboBox x:Name="MonitorComboBox"
+                    Width="110"
+                    Height="28"
+                    FontSize="12"
+                    VerticalContentAlignment="Center"
+                    Visibility="Collapsed"
+                    SelectionChanged="OnMonitorChanged" />
         </StackPanel>
 
         <StackPanel Orientation="Horizontal"

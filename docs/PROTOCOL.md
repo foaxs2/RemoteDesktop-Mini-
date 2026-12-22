@@ -94,7 +94,7 @@ Mọi thông điệp trên cả 3 kênh đều tuân theo cấu trúc khung cố
 ### Nhóm 2: Quản lý phiên (`9–13`)
 | Mã | Enum (`MessageType`) | Hướng | Kênh | Bố cục Payload | Ví dụ | Ghi chú / Phản hồi | Giới hạn | US |
 | :-: | :--- | :-: | :-: | :--- | :--- | :--- | :-: | :-: |
-| 9 | `SCREEN_INFO` | H → C | 5000 | `<rộng>\|<cao>` | `1920\|1080` | Gửi ngay sau `AUTH_OK`; độ phân giải vật lý thực của Host | 1 KB | US12 |
+| 9 | `SCREEN_INFO` | H → C | 5000 | `<rộng>\|<cao>` hoặc `<rộng>\|<cao>\|<màn đang xem>\|<số màn>` | `1920\|1080` · `1920\|1080\|2\|2` | Gửi ngay sau `AUTH_OK` và trả lời mỗi `SET_QUALITY`; độ phân giải vật lý của **màn hình đang xem**. 2 trường sau (US28, đánh số từ 1, tối đa 16) là tùy chọn — bên nhận chấp nhận cả dạng 2 trường | 1 KB | US12, US28 |
 | 10 | `PING` | C → H | 5000 | `<timestamp ms>` | `1733900000000` | Host trả `PONG` cùng nguyên giá trị timestamp | 1 KB | US03 |
 | 11 | `PONG` | H → C | 5000 | `<timestamp ms>` | `1733900000000` | Controller tính `ping = NowMs - timestamp` | 1 KB | US03 |
 | 12 | `DISCONNECT` | C ↔ H | 5000 | `<lý do>` | `Host đã ngắt kết nối` | Hai bên đóng sạch toàn bộ 3 kênh | 1 KB | US15 |
@@ -105,7 +105,7 @@ Mọi thông điệp trên cả 3 kênh đều tuân theo cấu trúc khung cố
 | :-: | :--- | :-: | :-: | :--- | :--- | :--- | :-: | :-: |
 | 20 | `FRAME` | H → C | 5001 | Binary: `[bytes JPEG]` | `[JPEG bytes]` | Toàn màn hình; không cần phản hồi | 32 MB | US09 |
 | 21 | `FRAME_PART` | H → C | 5001 | Binary: `int32 x,y,w,h` (16B) + `[bytes JPEG]` | `128,64,64,64 + [JPEG]` | Controller vẽ đè ô thay đổi lên ảnh đang hiển thị | 32 MB | US27 |
-| 22 | `SET_QUALITY` | C → H | 5000 | `<quality>\|<scale>\|<fps>` | `0.6\|0.7\|12` | Host áp dụng cấu hình mới từ khung hình kế tiếp | 1 KB | US27 |
+| 22 | `SET_QUALITY` | C → H | 5000 | `<quality>\|<scale>\|<fps>` hoặc `<quality>\|<scale>\|<fps>\|<màn hình>` | `0.6\|0.7\|12` · `0.6\|0.7\|12\|2` | Host áp dụng cấu hình mới từ khung hình kế tiếp (gửi full `FRAME`) và trả lời `SCREEN_INFO`. Trường thứ 4 tùy chọn (US28): chọn màn hình 1..16 cần xem/điều khiển; không có = giữ màn đang xem | 1 KB | US27, US28 |
 
 ### Nhóm 4: Điều khiển chuột & bàn phím (`30–36`)
 | Mã | Enum (`MessageType`) | Hướng | Kênh | Bố cục Payload | Ví dụ | Ghi chú / Phản hồi | Giới hạn | US |
@@ -165,7 +165,7 @@ Controller (C)                                       Host (H)
      | <-- AUTH_PENDING ----------------------------- | (Hiện hộp thoại Cho phép/Từ chối, timeout 30s)
      |                                                | [Nếu từ chối/hết giờ -> REJECTED + đóng]
      | <-- AUTH_OK|<sessionTokenBase64> ------------- |
-     | <-- SCREEN_INFO|<width>|<height> ------------- |
+     | <-- SCREEN_INFO|<width>|<height>[|<cur>|<n>] - |
      |                                                |
      | --- TCP + TLS (5001) + CHANNEL_AUTH|<token> -> | (Sai token -> đóng kênh 5001)
      | <-- FRAME / FRAME_PART (liên tục) ------------ |
