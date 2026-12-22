@@ -40,10 +40,13 @@ public partial class HostWindow : Window
     private HostServer? _hostServer;
     private VideoStreamServer? _videoServer;
     private FileChannelServer? _fileServer;
-    private readonly MouseCommandHandler _mouseHandler = new(new Win32InputSimulator());
+    // US28 (TV2): màn hình đang stream/điều khiển; chuột tính tọa độ theo đúng màn đó.
+    private readonly DisplaySelection _display = new();
+    private readonly MouseCommandHandler _mouseHandler;
 
     public HostWindow()
     {
+        _mouseHandler = new MouseCommandHandler(new Win32InputSimulator(), () => _display.Current.Bounds);
         InitializeComponent();
 
         SessionLogList.ItemsSource = _logs;
@@ -104,7 +107,7 @@ public partial class HostWindow : Window
                 requestDownloadPermission: AskFileDownloadPermissionAsync);
             _fileServer.LogMessage += AppendLog;
             await _fileServer.StartAsync();
-            _videoServer = new VideoStreamServer(_transportFactory!);
+            _videoServer = VideoStreamServer.ForDisplay(_transportFactory!, _display);
             _videoServer.LogMessage += AppendLog;
             await _videoServer.StartAsync();
             await StartControlServerLockedAsync();
@@ -153,9 +156,15 @@ public partial class HostWindow : Window
         server.SessionEnded += OnSessionEnded;
 
         // US12 (TV2): báo độ phân giải vật lý ngay sau AUTH_OK và thực thi gói chuột bằng SendInput.
-        server.ScreenInfoProvider = MouseCommandHandler.CreateScreenInfo;
+        // US28: SCREEN_INFO|rộng|cao|màn đang xem|số màn theo màn hình đang chọn.
+        server.ScreenInfoProvider = _display.CreateScreenInfo;
         server.MessageResponseHandler = async (controller, message, cancellationToken) =>
         {
+            if (message.Type == MessageType.SetQuality)
+            {
+                return HandleSetQuality(message);
+            }
+
             ProtocolMessage? response = await processService
                 .HandleAsync(controller, message, cancellationToken)
                 .ConfigureAwait(false);
@@ -172,23 +181,32 @@ public partial class HostWindow : Window
             {
                 _mouseHandler.Handle(message);
             }
-            else if (message.Type == MessageType.SetQuality)
-            {
-                // US27 (TV2): đổi chất lượng / scale / FPS của kênh hình từ khung kế tiếp.
-                if (StreamQuality.TryParse(message, out StreamQuality quality))
-                {
-                    _videoServer?.SetQuality(quality);
-                }
-                else
-                {
-                    AppendLog("Bỏ qua gói SET_QUALITY sai định dạng.");
-                }
-            }
 
             return Task.CompletedTask;
         };
         await server.StartAsync();
         _hostServer = server;
+    }
+
+    /// <summary>
+    /// US27 + US28 (TV2): áp dụng chất lượng / scale / FPS và (nếu có trường thứ 4) đổi màn hình,
+    /// rồi trả lại <c>SCREEN_INFO</c> mới để Controller quy đổi chuột theo đúng màn đang xem.
+    /// </summary>
+    private ProtocolMessage? HandleSetQuality(ProtocolMessage message)
+    {
+        if (!StreamQuality.TryParse(message, out StreamQuality quality))
+        {
+            AppendLog("Bỏ qua gói SET_QUALITY sai định dạng.");
+            return null;
+        }
+
+        if (quality.Monitor is { } monitor && !_display.TrySelect(monitor))
+        {
+            AppendLog($"Host không có Màn hình {monitor}, giữ màn hình đang xem.");
+        }
+
+        _videoServer?.SetQuality(quality);
+        return _display.CreateScreenInfo();
     }
 
     /// <summary>Dừng rồi mở lại kênh 5000 — dùng khi đổi mật khẩu hoặc chủ máy bấm Ngắt kết nối.</summary>

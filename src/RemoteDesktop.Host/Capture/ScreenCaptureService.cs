@@ -68,11 +68,22 @@ public sealed class ScreenCaptureService
     public Bitmap CaptureScreen()
     {
         var screen = GetPrimaryScreenSize();
-        var screenBitmap = new Bitmap(screen.Width, screen.Height, PixelFormat.Format24bppRgb);
+        return CaptureRegion(new Rectangle(0, 0, screen.Width, screen.Height));
+    }
+
+    /// <summary>
+    /// US28: chụp một vùng trên desktop ảo (ví dụ Màn hình 2 nằm ở <c>X = 1920</c> hoặc tọa độ âm).
+    /// Người gọi phải tự <see cref="Bitmap.Dispose()"/>.
+    /// </summary>
+    public Bitmap CaptureRegion(Rectangle bounds)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bounds.Width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bounds.Height);
+        var screenBitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb);
         try
         {
             using var graphics = Graphics.FromImage(screenBitmap);
-            graphics.CopyFromScreen(0, 0, 0, 0, screen, CopyPixelOperation.SourceCopy);
+            graphics.CopyFromScreen(bounds.X, bounds.Y, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
             return screenBitmap;
         }
         catch

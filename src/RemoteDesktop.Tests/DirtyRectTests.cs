@@ -256,7 +256,9 @@ public class DirtyRectTests
 
     [Theory]
     [InlineData("0.6|0.7")]
-    [InlineData("0.6|0.7|12|1")]
+    [InlineData("0.6|0.7|12|0")]      // US28: số màn hình bắt đầu từ 1
+    [InlineData("0.6|0.7|12|17")]     // US28: tối đa 16 màn
+    [InlineData("0.6|0.7|12|1|2")]    // quá 4 trường
     [InlineData("0|0.7|12")]
     [InlineData("0.6|1.5|12")]
     [InlineData("0.6|0.7|0")]

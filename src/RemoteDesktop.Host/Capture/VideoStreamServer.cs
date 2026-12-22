@@ -73,6 +73,36 @@ public sealed class VideoStreamServer : IAsyncDisposable
     {
     }
 
+    /// <summary>
+    /// US28: stream màn hình đang chọn trong <paramref name="display"/>; đổi màn hình có hiệu lực từ khung kế tiếp
+    /// (kích thước mới → bộ mã hóa tự gửi full <c>FRAME</c>).
+    /// </summary>
+    public static VideoStreamServer ForDisplay(
+        ITransportFactory transportFactory,
+        DisplaySelection display,
+        IPAddress? address = null,
+        int port = DefaultPort)
+    {
+        ArgumentNullException.ThrowIfNull(display);
+        var capture = new ScreenCaptureService();
+        var server = new VideoStreamServer(
+            transportFactory,
+            frameSource: null,
+            bitmapSource: () => capture.CaptureRegion(display.Current.Bounds),
+            address: address,
+            port: port,
+            targetFps: DefaultFps,
+            sampleStep: FrameChangeDetector.DefaultSampleStep,
+            tileSize: DirtyRectEncoder.DefaultTileSize,
+            fullFrameInterval: DefaultFullFrameInterval);
+        display.SelectionChanged += monitor =>
+        {
+            server.RequestFullFrame();
+            server.Log($"Kênh hình: chuyển sang Màn hình {monitor.Number} ({monitor.Bounds.Width}x{monitor.Bounds.Height}).");
+        };
+        return server;
+    }
+
     internal static VideoStreamServer CreateWithBitmapSource(
         ITransportFactory transportFactory,
         Func<Bitmap> bitmapSource,
@@ -154,6 +184,9 @@ public sealed class VideoStreamServer : IAsyncDisposable
     /// US27: áp dụng <c>SET_QUALITY</c> từ khung hình kế tiếp. Khung kế tiếp luôn là full <c>FRAME</c>
     /// để cả màn hình đổi độ nét ngay (và đúng kích thước mới nếu đổi scale).
     /// </summary>
+    /// <summary>US28: khung kế tiếp gửi full <c>FRAME</c> (dùng khi đổi màn hình), kể cả khi màn hình đứng yên.</summary>
+    public void RequestFullFrame() => Interlocked.Exchange(ref _forceFullFrame, 1);
+
     public void SetQuality(StreamQuality quality)
     {
         ArgumentNullException.ThrowIfNull(quality);

@@ -8,14 +8,47 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** `US27` dirty rect + `SET_QUALITY` 3 mức xong code + test tự động — **chờ test tay 2 máy**; `US22` đợt 1 đã đo 1 máy (PR #15), còn đợt 2; `US12`/`US09` nối dây đã merge (PR #13/#12) — chờ test tay 2 máy; `US08` (PR #8)
-* **Nhánh Git hiện tại:** `feature/US27-dirty-rect` (tách từ `develop` @ `571a512`, đã có `US21` của TV1)
-* **Trạng thái Build / Test:** `dotnet build -c Release` 0 Error · `dotnet test -c Release` 242/242 passed
-* **Bước tiếp theo khi mở phiên mới:** (1) Test tay `US09` + `US12` + `US27` trên 2 máy, đạt thì chuyển `Done` trên Google Sheets. (2) Đo đợt 2 spike `US22`, chốt Go/No-go. (3) `US28` (chờ `US22` Go/No-go).
+* **US đang làm / vừa xong:** `US28` (hướng No-go: đa màn hình) xong code + test tự động — **chờ test tay trên máy Host có 2 màn hình**; `US27` đã merge (PR #26); `US22` đợt 1 đã đo 1 máy (PR #15); `US12`/`US09` nối dây đã merge — `US09`/`US12`/`US27` chờ test tay 2 máy; `US08` (PR #8)
+* **Nhánh Git hiện tại:** `feature/US28-multi-monitor` (tách từ `develop` @ `217b939`)
+* **Trạng thái Build / Test:** `dotnet build -c Release` 0 Error · `dotnet test -c Release` 282/282 passed
+* **Bước tiếp theo khi mở phiên mới:** (1) Test tay `US09` + `US12` + `US27` + `US28` trên 2 máy, đạt thì chuyển `Done` trên Google Sheets. (2) Ghi kết luận **No-go** của `US22` vào `docs/SPIKE-H264.md` mục 6 (nhóm đã chọn làm đa màn hình) hoặc đo đợt 2 nếu nhóm muốn giữ số liệu cho báo cáo.
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US28 — Chọn Màn hình 1 / Màn hình 2 trên Host (hướng No-go của US22)
+
+* **Ngày:** `2026-12-22`
+* **US / Nhánh:** `US28` (`feature/US28-multi-monitor`) — TV2 chọn làm theo hướng No-go (đa màn hình) trước khi `US22` có số liệu đợt 2.
+* **Quyết định giao thức (TV2 chọn, cần TV1 nắm):** 43 `MessageType` đã khóa không có gói liệt kê/chọn màn hình → **mở rộng payload, không thêm mã mới, không sửa `RemoteDesktop.Core`**:
+  * `SCREEN_INFO` (H → C): `<rộng>|<cao>` **hoặc** `<rộng>|<cao>|<màn đang xem>|<số màn>` (đánh số từ 1, tối đa 16). Bên nhận chấp nhận cả 2 dạng.
+  * `SET_QUALITY` (C → H): thêm trường thứ 4 tùy chọn `|<màn hình>`; không có = giữ màn đang xem. Host trả lời bằng `SCREEN_INFO` mới.
+  * Đã cập nhật `docs/PROTOCOL.md` (dòng mã 9, 22 và sơ đồ §6.1).
+* **Đã hoàn thành (file của TV2):**
+  * `src/RemoteDesktop.Host/Capture/DisplaySelection.cs` (mới): liệt kê màn hình bằng Win32 `EnumDisplayMonitors` + `GetMonitorInfo`; Màn hình 1 luôn là màn chính, các màn còn lại sắp trái → phải, trên → dưới; đọc lại mỗi lần dùng nên rút màn hình đang xem thì tự quay về Màn hình 1; `TrySelect`, sự kiện `SelectionChanged`, `CreateScreenInfo()` 4 trường.
+  * `src/RemoteDesktop.Host/Capture/ScreenCaptureService.cs`: thêm `CaptureRegion(Rectangle)` chụp đúng vùng màn hình trên desktop ảo (kể cả tọa độ âm); `CaptureScreen()` giữ nguyên hành vi.
+  * `src/RemoteDesktop.Host/Capture/VideoStreamServer.cs`: thêm `ForDisplay(...)` (stream màn đang chọn, đổi màn → full `FRAME` ngay khung kế tiếp + ghi log) và `RequestFullFrame()`.
+  * `src/RemoteDesktop.Host/Capture/StreamQuality.cs`: trường `Monitor` tùy chọn (1..16).
+  * `src/RemoteDesktop.Host/Input/MouseCommandHandler.cs`: constructor mới nhận `Func<Rectangle>` của màn đang chọn → tọa độ `MOUSE_MOVE` được kẹp trong màn đó rồi cộng vị trí màn trên desktop ảo; constructor cũ (màn chính, gốc 0,0) giữ nguyên. `Win32InputSimulator.cs`: sửa chú thích (tọa độ desktop ảo, có thể âm) — `SendInput` đã chuẩn hóa theo desktop ảo từ US12.
+  * `src/RemoteDesktop.Controller/Rendering/InputCoordinateMapper.cs`: `HostScreenInfo` thêm `CurrentMonitor`, `MonitorCount` (mặc định 1), đọc được payload 2 hoặc 4 trường.
+  * `src/RemoteDesktop.Controller/Rendering/StreamQualityPreset.cs`: `ToMessage(int? monitor)`.
+  * `src/RemoteDesktop.Tests/MultiMonitorTests.cs` (mới, 19 test): thứ tự màn hình (màn chính = 1, màn trái tọa độ âm = 2), chọn/không chọn được, rút màn hình → về Màn hình 1, không có màn nào → dùng màn chính, 9 payload `SCREEN_INFO`, `SET_QUALITY` 4 trường khớp parser Host, chuột trên màn trái (`100|200` → `-1820,200`, kẹp mép), constructor cũ không đổi, đầu-cuối kênh 5000 (chọn Màn hình 2 → nhận `SCREEN_INFO 1920|1080|2|3` → chuột tới `-960,540`), đầu-cuối kênh 5001 (đổi màn khi đứng yên → full FRAME đúng kích thước mới), `CaptureRegion`.
+  * `src/RemoteDesktop.Tests/DirtyRectTests.cs`: ca `"0.6|0.7|12|1"` trước đây phải bị từ chối nay là hợp lệ (chọn Màn hình 1) → thay bằng `…|0`, `…|17`, `…|1|2`.
+* **Sửa file của thành viên khác** (được TV2 cho phép):
+
+  | File | Chủ sở hữu | Nội dung sửa |
+  | :--- | :-: | :--- |
+  | `docs/PROTOCOL.md` | TV1 | Mô tả trường tùy chọn của `SCREEN_INFO` (mã 9) và `SET_QUALITY` (mã 22), sơ đồ §6.1. Không đổi mã, enum hay giới hạn. |
+  | `src/RemoteDesktop.App/Views/HostWindow.xaml.cs` | TV3 | Thêm `DisplaySelection`; `MouseCommandHandler` theo màn đang chọn; `VideoStreamServer.ForDisplay`; `ScreenInfoProvider = _display.CreateScreenInfo`; `SET_QUALITY` chuyển sang `MessageResponseHandler` (`HandleSetQuality`) để đổi màn và trả `SCREEN_INFO` mới; báo log khi Host không có màn được yêu cầu. |
+  | `src/RemoteDesktop.App/Views/ControllerWindow.xaml` + `.xaml.cs` | TV3 | ComboBox **Màn hình** (chỉ hiện khi Host có ≥ 2 màn) cạnh ô Chất lượng; nhận `SCREEN_INFO` thì cập nhật danh sách + StatusBar `Màn hình 2/2 · 1920×1080`; chọn màn → nhả nút chuột đang giữ rồi gửi `SET_QUALITY` kèm số màn. |
+
+* **Kết quả kiểm thử tự động:** `dotnet build` (0 Error, 0 Warning) · `dotnet test` (`282/282 passed`, chạy 3 lần liên tiếp đều xanh). Không có lỗi build; 1 ca test cũ đổi kỳ vọng như trên.
+* **Cần thành viên tự kiểm tra (Manual — máy Host cắm thêm màn hình phụ / máy chiếu ở chế độ Extend):**
+  1. Kết nối như US09: thanh công cụ Controller hiện **Màn hình: Màn hình 1**, StatusBar `Màn hình 1/2 · …`.
+  2. Chọn **Màn hình 2** → trong ≤ 1 s thấy màn phụ của Host; click, kéo thả, cuộn trên màn phụ đúng chỗ (±2 px), kể cả khi màn phụ nằm bên trái màn chính.
+  3. Quay lại Màn hình 1; rút cáp màn phụ khi đang xem Màn hình 2 → Host tự về Màn hình 1 (lần cập nhật kế tiếp), ComboBox ẩn khi chỉ còn 1 màn.
+* **Ghi chú / Việc còn dở (nếu có):** Hai màn khác Scale (100% và 150%) vẫn đúng vì App bật `PerMonitorV2` (tọa độ vật lý) — cần xác nhận khi test tay. Rút màn hình đang xem: Host chuyển về Màn hình 1 ngay khung kế tiếp nhưng Controller chỉ cập nhật ComboBox/`SCREEN_INFO` sau lần `SET_QUALITY` kế tiếp (chuột vẫn đúng vì Host tính theo màn hiện tại).
 
 ### US27 — Dirty rect (`FRAME_PART`) + `SET_QUALITY` 3 mức
 
