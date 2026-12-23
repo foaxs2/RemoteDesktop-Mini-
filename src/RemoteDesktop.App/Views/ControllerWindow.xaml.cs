@@ -40,6 +40,8 @@ public partial class ControllerWindow : Window
     private RemotePowerClient? _powerClient;
     private ProcessManagerWindow? _processManagerWindow;
     private FileTransferWindow? _fileTransferWindow;
+    private SharedDirectoryBrowserWindow? _sharedDirectoryWindow;
+    private string? _sessionToken;
     private HostScreenInfo? _hostScreen;
     private int _wheelRemainder;
 
@@ -135,6 +137,10 @@ public partial class ControllerWindow : Window
             return;
         }
 
+        _sessionToken = sessionToken;
+        // US27 (TV2): báo Host mức chất lượng đang chọn ngay khi vào phiên.
+        await SendQualityAsync();
+
         _frameReceiver = new FrameReceiver(_transportFactory);
         _frameReceiver.FrameReady += OnFrameReady;
         _frameReceiver.MetricsUpdated += metrics => Dispatcher.InvokeAsync(() => UpdateStreamMetrics(metrics));
@@ -158,6 +164,38 @@ public partial class ControllerWindow : Window
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or IOException)
         {
             ConnectionStatusText.Text = ex.Message;
+        }
+    }
+
+    // ---------- US27 (TV2): SET_QUALITY 3 mức Thấp / Vừa / Cao ----------
+
+    private async void OnQualityChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded)
+        {
+            return;
+        }
+
+        await SendQualityAsync();
+    }
+
+    /// <param name="monitor">US28: số màn hình muốn xem; <c>null</c> = giữ màn đang xem.</param>
+    private async Task SendQualityAsync(int? monitor = null)
+    {
+        StreamQualityPreset preset = StreamQualityPreset.FromIndex(QualityComboBox.SelectedIndex);
+        QualityStatusText.Text = preset.StatusText;
+        if (_closing || _client?.Status != ControllerConnectionStatus.Connected)
+        {
+            return;
+        }
+
+        try
+        {
+            await _client.SendAsync(preset.ToMessage(monitor), _lifetime.Token);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or ObjectDisposedException)
+        {
+            // Mất kết nối: trạng thái đã được ControllerClient báo qua ConnectionError.
         }
     }
 
@@ -213,9 +251,60 @@ public partial class ControllerWindow : Window
             Dispatcher.InvokeAsync(() =>
             {
                 _hostScreen = info;
-                ResolutionText.Text = $"Độ phân giải Host: {info.Width}×{info.Height}";
+                ResolutionText.Text = info.MonitorCount > 1
+                    ? $"Màn hình {info.CurrentMonitor}/{info.MonitorCount} · {info.Width}×{info.Height}"
+                    : $"Độ phân giải Host: {info.Width}×{info.Height}";
+                UpdateMonitorChoices(info);
             });
         }
+    }
+
+    // ---------- US28 (TV2): chọn màn hình của Host ----------
+
+    private bool _updatingMonitorChoices;
+
+    /// <summary>Đồng bộ ComboBox Màn hình theo SCREEN_INFO (không gửi lệnh ngược lại Host).</summary>
+    private void UpdateMonitorChoices(HostScreenInfo info)
+    {
+        _updatingMonitorChoices = true;
+        try
+        {
+            if (MonitorComboBox.Items.Count != info.MonitorCount)
+            {
+                MonitorComboBox.Items.Clear();
+                for (int i = 1; i <= info.MonitorCount; i++)
+                {
+                    MonitorComboBox.Items.Add($"Màn hình {i}");
+                }
+            }
+
+            MonitorComboBox.SelectedIndex = info.CurrentMonitor - 1;
+            Visibility visibility = info.MonitorCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+            MonitorComboBox.Visibility = visibility;
+            MonitorLabel.Visibility = visibility;
+        }
+        finally
+        {
+            _updatingMonitorChoices = false;
+        }
+    }
+
+    private async void OnMonitorChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingMonitorChoices || MonitorComboBox.SelectedIndex < 0 || _hostScreen is not { } host)
+        {
+            return;
+        }
+
+        int monitor = MonitorComboBox.SelectedIndex + 1;
+        if (monitor == host.CurrentMonitor)
+        {
+            return;
+        }
+
+        // Nhả nút chuột đang giữ trước khi đổi màn hình để Host không bị kẹt kéo thả giữa 2 màn.
+        _mouse?.ReleaseAll();
+        await SendQualityAsync(monitor);
     }
 
     /// <summary>Quy đổi vị trí chuột trên ScreenView sang pixel Host; khi đang giữ nút thì kẹp về mép ảnh.</summary>
@@ -373,18 +462,6 @@ public partial class ControllerWindow : Window
         _closing = true;
         _lifetime.Cancel();
         _uiFrameSlot.Dispose();
-        _processManagerWindow?.Close();
-        _processManagerWindow = null;
-        _fileTransferWindow?.Close();
-        _fileTransferWindow = null;
-        if (_processClient is not null)
-        {
-            await _processClient.DisposeAsync();
-        }
-
-        _processClient = null;
-        _screenshotClient = null;
-        _powerClient = null;
         RemoteMouseInput? mouse = _mouse;
         _mouse = null;
         if (mouse is not null)
@@ -402,6 +479,28 @@ public partial class ControllerWindow : Window
             await mouse.DisposeAsync();
         }
 
+        // US15: gửi DISCONNECT|Controller đã ngắt kết nối qua kênh 5000 trước khi đóng 3 kênh.
+        if (_client is not null && _client.Status == ControllerConnectionStatus.Connected)
+        {
+            await _client.DisconnectAsync();
+        }
+
+        _processManagerWindow?.Close();
+        _processManagerWindow = null;
+        _sharedDirectoryWindow?.Close();
+        _sharedDirectoryWindow = null;
+        _fileTransferWindow?.Close();
+        _fileTransferWindow = null;
+        _sessionToken = null;
+        if (_processClient is not null)
+        {
+            await _processClient.DisposeAsync();
+        }
+
+        _processClient = null;
+        _screenshotClient = null;
+        _powerClient = null;
+
         if (_frameReceiver is not null)
         {
             await _frameReceiver.DisposeAsync();
@@ -415,11 +514,72 @@ public partial class ControllerWindow : Window
         _lifetime.Dispose();
     }
 
+    private bool _isFullscreen;
+    private WindowStyle _savedWindowStyle;
+    private WindowState _savedWindowState;
+    private ResizeMode _savedResizeMode;
+
+    private void OnToggleFullscreenClick(object sender, RoutedEventArgs e)
+    {
+        ToggleFullscreen();
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.F11)
+        {
+            e.Handled = true;
+            ToggleFullscreen();
+            return;
+        }
+
+        if (e.Key == Key.Escape && _isFullscreen)
+        {
+            e.Handled = true;
+            ToggleFullscreen();
+            return;
+        }
+
+        base.OnPreviewKeyDown(e);
+    }
+
+    private void ToggleFullscreen()
+    {
+        if (!_isFullscreen)
+        {
+            _savedWindowStyle = WindowStyle;
+            _savedWindowState = WindowState;
+            _savedResizeMode = ResizeMode;
+
+            ToolbarBorder.Visibility = Visibility.Collapsed;
+            StatusBarBorder.Visibility = Visibility.Collapsed;
+            ViewportBorder.Padding = new Thickness(0);
+
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Maximized;
+            FullscreenButton.Content = "Thoát toàn màn hình (F11)";
+            _isFullscreen = true;
+        }
+        else
+        {
+            ToolbarBorder.Visibility = Visibility.Visible;
+            StatusBarBorder.Visibility = Visibility.Visible;
+            ViewportBorder.Padding = new Thickness(16);
+
+            WindowStyle = _savedWindowStyle;
+            ResizeMode = _savedResizeMode;
+            WindowState = _savedWindowState;
+            FullscreenButton.Content = "Toàn màn hình (F11)";
+            _isFullscreen = false;
+        }
+    }
+
     private void OnFeaturePendingClick(object sender, RoutedEventArgs e)
     {
         MessageBox.Show(
             this,
-            "Chức năng này sẽ được gắn sự kiện ở US20 (Sprint 2) và Sprint 3.",
+            "Tính năng này đang phát triển (Sprint 3).",
             "Thông báo",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
@@ -693,6 +853,35 @@ public partial class ControllerWindow : Window
         _processManagerWindow = new ProcessManagerWindow(_processClient) { Owner = this };
         _processManagerWindow.Closed += (_, _) => _processManagerWindow = null;
         _processManagerWindow.Show();
+    }
+
+    private void OnSharedDirectoryClick(object sender, RoutedEventArgs e)
+    {
+        if (_client?.Status != ControllerConnectionStatus.Connected ||
+            _sessionToken is null)
+        {
+            MessageBox.Show(
+                this,
+                "Hãy kết nối và xác thực với Host trước khi duyệt thư mục chia sẻ.",
+                "Chưa kết nối",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        if (_sharedDirectoryWindow is { IsVisible: true })
+        {
+            _sharedDirectoryWindow.Activate();
+            return;
+        }
+
+        var browser = new SharedDirectoryBrowser(_transportFactory);
+        _sharedDirectoryWindow = new SharedDirectoryBrowserWindow(_hostIp, _sessionToken, browser)
+        {
+            Owner = this
+        };
+        _sharedDirectoryWindow.Closed += (_, _) => _sharedDirectoryWindow = null;
+        _sharedDirectoryWindow.Show();
     }
 
     private void OnDisconnectClick(object sender, RoutedEventArgs e)

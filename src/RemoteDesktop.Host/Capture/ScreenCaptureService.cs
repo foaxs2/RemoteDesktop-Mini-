@@ -68,11 +68,22 @@ public sealed class ScreenCaptureService
     public Bitmap CaptureScreen()
     {
         var screen = GetPrimaryScreenSize();
-        var screenBitmap = new Bitmap(screen.Width, screen.Height, PixelFormat.Format24bppRgb);
+        return CaptureRegion(new Rectangle(0, 0, screen.Width, screen.Height));
+    }
+
+    /// <summary>
+    /// US28: chụp một vùng trên desktop ảo (ví dụ Màn hình 2 nằm ở <c>X = 1920</c> hoặc tọa độ âm).
+    /// Người gọi phải tự <see cref="Bitmap.Dispose()"/>.
+    /// </summary>
+    public Bitmap CaptureRegion(Rectangle bounds)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bounds.Width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bounds.Height);
+        var screenBitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb);
         try
         {
             using var graphics = Graphics.FromImage(screenBitmap);
-            graphics.CopyFromScreen(0, 0, 0, 0, screen, CopyPixelOperation.SourceCopy);
+            graphics.CopyFromScreen(bounds.X, bounds.Y, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
             return screenBitmap;
         }
         catch
@@ -97,10 +108,24 @@ public sealed class ScreenCaptureService
             return EncodeJpeg(source, quality);
         }
 
-        using var scaled = new Bitmap(target.Width, target.Height, PixelFormat.Format24bppRgb);
-        using (var graphics = Graphics.FromImage(scaled))
-        using (var attributes = new ImageAttributes())
+        using var scaled = ScaleTo(source, target);
+        return EncodeJpeg(scaled, quality);
+    }
+
+    /// <summary>
+    /// US27: thu nhỏ bilinear về đúng <paramref name="target"/>, luôn trả ảnh 24bpp mới (người gọi tự Dispose).
+    /// </summary>
+    public static Bitmap ScaleTo(Bitmap source, Size target)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(target.Width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(target.Height);
+
+        var scaled = new Bitmap(target.Width, target.Height, PixelFormat.Format24bppRgb);
+        try
         {
+            using var graphics = Graphics.FromImage(scaled);
+            using var attributes = new ImageAttributes();
             graphics.InterpolationMode = InterpolationMode.Bilinear;
             graphics.CompositingMode = CompositingMode.SourceCopy;
             graphics.PixelOffsetMode = PixelOffsetMode.Half;
@@ -112,9 +137,21 @@ public sealed class ScreenCaptureService
                 0, 0, source.Width, source.Height,
                 GraphicsUnit.Pixel,
                 attributes);
+            return scaled;
         }
+        catch
+        {
+            scaled.Dispose();
+            throw;
+        }
+    }
 
-        return EncodeJpeg(scaled, quality);
+    /// <summary>US27: nén JPEG một ảnh (không scale) — dùng cho từng ô <c>FRAME_PART</c>.</summary>
+    public static byte[] EncodeJpegOnly(Bitmap bitmap, float quality)
+    {
+        ArgumentNullException.ThrowIfNull(bitmap);
+        ValidateArguments(quality, 1f);
+        return EncodeJpeg(bitmap, quality);
     }
 
     /// <summary>Tính kích thước sau scale (làm tròn, tối thiểu 1 px). Ví dụ 1920x1080 × 0.7 = 1344x756.</summary>

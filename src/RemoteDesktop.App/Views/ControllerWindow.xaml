@@ -76,7 +76,8 @@
     </Grid.RowDefinitions>
 
     <!-- Hàng 0: Top Toolbar -->
-    <Border Grid.Row="0"
+    <Border x:Name="ToolbarBorder"
+            Grid.Row="0"
             Background="#FFFFFF"
             BorderBrush="#E2E8F0"
             BorderThickness="0,0,0,1"
@@ -107,6 +108,10 @@
               </ContextMenu>
             </Button.ContextMenu>
           </Button>
+          <Button Content="Duyệt file"
+                  Style="{StaticResource ToolbarButtonStyle}"
+                  Margin="0,0,4,0"
+                  Click="OnSharedDirectoryClick" />
           <Button Content="Truyền file" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFileTransferClick" />
           <Button Content="Chat" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFeaturePendingClick" />
 
@@ -122,20 +127,38 @@
                     Height="28"
                     FontSize="12"
                     SelectedIndex="1"
-                    VerticalContentAlignment="Center">
+                    VerticalContentAlignment="Center"
+                    SelectionChanged="OnQualityChanged">
             <ComboBoxItem Content="Thấp (40%)" />
             <ComboBoxItem Content="Trung bình (60%)" />
-            <ComboBoxItem Content="Cao (85%)" />
+            <ComboBoxItem Content="Cao (80%)" />
           </ComboBox>
+
+          <!-- US28 (TV2): chọn màn hình của Host, chỉ hiện khi Host có từ 2 màn hình. -->
+          <TextBlock x:Name="MonitorLabel"
+                     Text="Màn hình:"
+                     Foreground="#475569"
+                     FontSize="12"
+                     VerticalAlignment="Center"
+                     Margin="12,0,8,0"
+                     Visibility="Collapsed" />
+          <ComboBox x:Name="MonitorComboBox"
+                    Width="110"
+                    Height="28"
+                    FontSize="12"
+                    VerticalContentAlignment="Center"
+                    Visibility="Collapsed"
+                    SelectionChanged="OnMonitorChanged" />
         </StackPanel>
 
         <StackPanel Orientation="Horizontal"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Center">
-          <Button Content="Toàn màn hình"
+          <Button x:Name="FullscreenButton"
+                  Content="Toàn màn hình (F11)"
                   Style="{StaticResource ToolbarButtonStyle}"
                   Margin="0,0,8,0"
-                  Click="OnFeaturePendingClick" />
+                  Click="OnToggleFullscreenClick" />
           <Button Content="Ngắt kết nối"
                   Style="{StaticResource DangerToolbarButtonStyle}"
                   Click="OnDisconnectClick" />
@@ -144,12 +167,13 @@
     </Border>
 
     <!-- Hàng 1: Main Viewport -->
-    <Border Grid.Row="1" Background="#0F172A" Padding="16">
+    <Border x:Name="ViewportBorder" Grid.Row="1" Background="#0F172A" Padding="16">
       <controls:RemoteScreenView x:Name="ScreenView" />
     </Border>
 
     <!-- Hàng 2: Bottom StatusBar -->
-    <Border Grid.Row="2"
+    <Border x:Name="StatusBarBorder"
+            Grid.Row="2"
             Background="#F1F5F9"
             BorderBrush="#E2E8F0"
             BorderThickness="0,1,0,0"
@@ -175,7 +199,7 @@
           <TextBlock Text=" | " Foreground="#94A3B8" FontSize="12" />
           <TextBlock x:Name="PingText" Text="Ping: -- ms" Foreground="#475569" FontSize="12" />
           <TextBlock Text=" | " Foreground="#94A3B8" FontSize="12" />
-          <TextBlock x:Name="QualityStatusText" Text="JPEG 60%" Foreground="#475569" FontSize="12" />
+          <TextBlock x:Name="QualityStatusText" Text="Vừa · JPEG 60% · 70% · 12 FPS" Foreground="#475569" FontSize="12" />
         </StackPanel>
       </Grid>
     </Border>

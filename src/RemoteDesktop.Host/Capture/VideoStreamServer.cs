@@ -33,6 +33,14 @@ public sealed class VideoStreamServer : IAsyncDisposable
     private readonly Func<byte[]>? _frameSource;
     private readonly Func<Bitmap>? _bitmapSource;
     private readonly int _sampleStep;
+    private readonly int _tileSize;
+    private readonly TimeSpan _fullFrameInterval;
+    private StreamQuality _quality;
+    private int _forceFullFrame;
+    private int _partsSinceFullFrame;
+    private long _lastFullFrameTimestamp;
+    private long _fullFramesSent;
+    private long _framePartsSent;
     private readonly object _sync = new();
     private readonly List<Task> _connections = new();
     private byte[]? _sessionToken;
@@ -59,8 +67,40 @@ public sealed class VideoStreamServer : IAsyncDisposable
             address,
             port,
             targetFps,
-            FrameChangeDetector.DefaultSampleStep)
+            FrameChangeDetector.DefaultSampleStep,
+            DirtyRectEncoder.DefaultTileSize,
+            DefaultFullFrameInterval)
     {
+    }
+
+    /// <summary>
+    /// US28: stream màn hình đang chọn trong <paramref name="display"/>; đổi màn hình có hiệu lực từ khung kế tiếp
+    /// (kích thước mới → bộ mã hóa tự gửi full <c>FRAME</c>).
+    /// </summary>
+    public static VideoStreamServer ForDisplay(
+        ITransportFactory transportFactory,
+        DisplaySelection display,
+        IPAddress? address = null,
+        int port = DefaultPort)
+    {
+        ArgumentNullException.ThrowIfNull(display);
+        var capture = new ScreenCaptureService();
+        var server = new VideoStreamServer(
+            transportFactory,
+            frameSource: null,
+            bitmapSource: () => capture.CaptureRegion(display.Current.Bounds),
+            address: address,
+            port: port,
+            targetFps: DefaultFps,
+            sampleStep: FrameChangeDetector.DefaultSampleStep,
+            tileSize: DirtyRectEncoder.DefaultTileSize,
+            fullFrameInterval: DefaultFullFrameInterval);
+        display.SelectionChanged += monitor =>
+        {
+            server.RequestFullFrame();
+            server.Log($"Kênh hình: chuyển sang Màn hình {monitor.Number} ({monitor.Bounds.Width}x{monitor.Bounds.Height}).");
+        };
+        return server;
     }
 
     internal static VideoStreamServer CreateWithBitmapSource(
@@ -69,7 +109,9 @@ public sealed class VideoStreamServer : IAsyncDisposable
         IPAddress? address = null,
         int port = DefaultPort,
         int targetFps = DefaultFps,
-        int sampleStep = FrameChangeDetector.DefaultSampleStep)
+        int sampleStep = FrameChangeDetector.DefaultSampleStep,
+        int tileSize = DirtyRectEncoder.DefaultTileSize,
+        TimeSpan? fullFrameInterval = null)
     {
         ArgumentNullException.ThrowIfNull(bitmapSource);
         return new VideoStreamServer(
@@ -79,7 +121,9 @@ public sealed class VideoStreamServer : IAsyncDisposable
             address: address,
             port: port,
             targetFps: targetFps,
-            sampleStep: sampleStep);
+            sampleStep: sampleStep,
+            tileSize: tileSize,
+            fullFrameInterval: fullFrameInterval ?? DefaultFullFrameInterval);
     }
 
     private VideoStreamServer(
@@ -89,7 +133,9 @@ public sealed class VideoStreamServer : IAsyncDisposable
         IPAddress? address,
         int port,
         int targetFps,
-        int sampleStep)
+        int sampleStep,
+        int tileSize,
+        TimeSpan fullFrameInterval)
     {
         _transportFactory = transportFactory ?? throw new ArgumentNullException(nameof(transportFactory));
         ArgumentOutOfRangeException.ThrowIfLessThan(port, 0);
@@ -97,6 +143,10 @@ public sealed class VideoStreamServer : IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfLessThan(targetFps, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(targetFps, 60);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleStep);
+        if (fullFrameInterval <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(fullFrameInterval), fullFrameInterval, "Chu kỳ gửi full FRAME phải > 0.");
+        }
 
         address ??= IPAddress.Any;
         if (address.AddressFamily != AddressFamily.InterNetwork)
@@ -107,13 +157,48 @@ public sealed class VideoStreamServer : IAsyncDisposable
         _frameSource = frameSource;
         _bitmapSource = bitmapSource;
         _sampleStep = sampleStep;
-        TargetFps = targetFps;
+        _tileSize = tileSize;
+        _fullFrameInterval = fullFrameInterval;
+        _quality = new StreamQuality(DefaultQuality, DefaultScale, targetFps);
         _listener = new TcpListener(address, port);
     }
 
     public event Action<string>? LogMessage;
 
-    public int TargetFps { get; }
+    /// <summary>FPS mục tiêu hiện tại (đổi được bằng <see cref="SetQuality"/>).</summary>
+    public int TargetFps => Quality.Fps;
+
+    /// <summary>US27: cấu hình chất lượng / scale / FPS đang áp dụng.</summary>
+    public StreamQuality Quality => Volatile.Read(ref _quality);
+
+    /// <summary>US27: số full <c>FRAME</c> đã gửi ở chế độ chụp màn hình.</summary>
+    public long FullFramesSent => Interlocked.Read(ref _fullFramesSent);
+
+    /// <summary>US27: số gói <c>FRAME_PART</c> đã gửi.</summary>
+    public long FramePartsSent => Interlocked.Read(ref _framePartsSent);
+
+    /// <summary>US27: chu kỳ gửi lại full <c>FRAME</c> khi đang gửi <c>FRAME_PART</c>.</summary>
+    public static readonly TimeSpan DefaultFullFrameInterval = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// US27: áp dụng <c>SET_QUALITY</c> từ khung hình kế tiếp. Khung kế tiếp luôn là full <c>FRAME</c>
+    /// để cả màn hình đổi độ nét ngay (và đúng kích thước mới nếu đổi scale).
+    /// </summary>
+    /// <summary>US28: khung kế tiếp gửi full <c>FRAME</c> (dùng khi đổi màn hình), kể cả khi màn hình đứng yên.</summary>
+    public void RequestFullFrame() => Interlocked.Exchange(ref _forceFullFrame, 1);
+
+    public void SetQuality(StreamQuality quality)
+    {
+        ArgumentNullException.ThrowIfNull(quality);
+        if (!StreamQuality.IsValid(quality.Quality, quality.Scale, quality.Fps))
+        {
+            throw new ArgumentOutOfRangeException(nameof(quality), quality, "Cấu hình chất lượng không hợp lệ.");
+        }
+
+        Volatile.Write(ref _quality, quality);
+        Interlocked.Exchange(ref _forceFullFrame, 1);
+        Log($"Kênh hình: áp dụng chất lượng mới ({quality}).");
+    }
 
     public long FramesSent => Interlocked.Read(ref _framesSent);
 
@@ -250,7 +335,7 @@ public sealed class VideoStreamServer : IAsyncDisposable
                 }
 
                 TryCancel(replaced);
-                Log($"Kênh hình: {remote.Address} đã xác thực, bắt đầu stream ~{TargetFps} FPS.");
+                Log($"Kênh hình: {remote.Address} đã xác thực, bắt đầu stream ({Quality}).");
 
                 await StreamFramesAsync(messageIO, streamLifetime.Token).ConfigureAwait(false);
             }
@@ -330,7 +415,6 @@ public sealed class VideoStreamServer : IAsyncDisposable
         LatestFrameSlot<PendingHostFrame> slot,
         CancellationToken cancellationToken)
     {
-        var frameInterval = TimeSpan.FromSeconds(1.0 / TargetFps);
         FrameChangeDetector? detector = _bitmapSource is not null
             ? new FrameChangeDetector(_sampleStep)
             : null;
@@ -338,6 +422,8 @@ public sealed class VideoStreamServer : IAsyncDisposable
         while (!cancellationToken.IsCancellationRequested)
         {
             long started = Stopwatch.GetTimestamp();
+            // US27: đọc FPS mỗi vòng để SET_QUALITY có hiệu lực ngay khung kế tiếp.
+            var frameInterval = TimeSpan.FromSeconds(1.0 / Quality.Fps);
 
             if (_bitmapSource is not null)
             {
@@ -374,7 +460,8 @@ public sealed class VideoStreamServer : IAsyncDisposable
                 return;
             }
 
-            if (!detector.HasChanged(bitmap))
+            // US27: màn hình đứng yên vẫn đi tiếp khi tới hạn full FRAME (sau FRAME_PART) hoặc vừa đổi chất lượng.
+            if (!detector.HasChanged(bitmap) && !IsFullFrameDue())
             {
                 Interlocked.Increment(ref _framesSkippedUnchanged);
                 return;
@@ -395,21 +482,64 @@ public sealed class VideoStreamServer : IAsyncDisposable
         LatestFrameSlot<PendingHostFrame> slot,
         CancellationToken cancellationToken)
     {
+        // US27: mỗi kết nối có bộ mã hóa riêng nên Controller mới luôn nhận full FRAME trước.
+        var encoder = new DirtyRectEncoder(_tileSize);
+        Interlocked.Exchange(ref _partsSinceFullFrame, 0);
+
         await foreach (PendingHostFrame pending in slot.ReadAllAsync(cancellationToken).ConfigureAwait(false))
         {
-            byte[] jpeg;
-            using (pending)
+            if (pending.EncodedJpeg is { } jpeg)
             {
-                jpeg = pending.EncodedJpeg
-                    ?? ScreenCaptureService.EncodeScaledJpeg(pending.Bitmap!, DefaultQuality, DefaultScale);
+                // Nguồn JPEG có sẵn (test / tùy biến): luôn gửi full FRAME như US09.
+                using (pending)
+                {
+                    await messageIO
+                        .WriteAsync(new ProtocolMessage(MessageType.Frame, jpeg), cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
+                Interlocked.Increment(ref _framesSent);
+                continue;
             }
 
-            await messageIO
-                .WriteAsync(new ProtocolMessage(MessageType.Frame, jpeg), cancellationToken)
-                .ConfigureAwait(false);
+            EncodedFrameUpdate update;
+            using (pending)
+            {
+                bool forceFull = Interlocked.Exchange(ref _forceFullFrame, 0) == 1 || IsPeriodicFullFrameDue();
+                update = encoder.Encode(pending.Bitmap!, Quality, forceFull);
+            }
+
+            if (update.Messages.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (ProtocolMessage message in update.Messages)
+            {
+                await messageIO.WriteAsync(message, cancellationToken).ConfigureAwait(false);
+            }
+
             Interlocked.Increment(ref _framesSent);
+            if (update.IsFullFrame)
+            {
+                Interlocked.Increment(ref _fullFramesSent);
+                Interlocked.Exchange(ref _partsSinceFullFrame, 0);
+                Interlocked.Exchange(ref _lastFullFrameTimestamp, Stopwatch.GetTimestamp());
+            }
+            else
+            {
+                Interlocked.Add(ref _framePartsSent, update.Messages.Count);
+                Interlocked.Add(ref _partsSinceFullFrame, update.Messages.Count);
+            }
         }
     }
+
+    /// <summary>Đã gửi <c>FRAME_PART</c> và quá chu kỳ kể từ full <c>FRAME</c> gần nhất.</summary>
+    private bool IsPeriodicFullFrameDue() =>
+        Volatile.Read(ref _partsSinceFullFrame) > 0 &&
+        Stopwatch.GetElapsedTime(Interlocked.Read(ref _lastFullFrameTimestamp)) >= _fullFrameInterval;
+
+    private bool IsFullFrameDue() => Volatile.Read(ref _forceFullFrame) == 1 || IsPeriodicFullFrameDue();
 
     private sealed class PendingHostFrame : IDisposable
     {

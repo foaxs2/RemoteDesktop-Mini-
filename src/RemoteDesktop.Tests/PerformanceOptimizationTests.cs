@@ -573,10 +573,13 @@ public sealed class PerformanceOptimizationTests : IDisposable
             () => metricsHistory.Any(m => m.Fps >= 1 && m.KilobytesPerSecond > 0),
             TimeSpan.FromSeconds(3));
 
+        // Xóa lịch sử cũ để không nhận nhầm bản ghi (0, 0) phát ra trước khi khung hình đến.
+        while (metricsHistory.TryDequeue(out _)) { }
+
         // Giữ kết nối mở nhưng không gửi thêm khung nào → quá 1 giây FPS & KB/s phải tự về 0 qua MetricsUpdated.
         await WaitUntilAsync(
             () => metricsHistory.Any(m => m.Fps == 0 && m.KilobytesPerSecond == 0.0),
-            TimeSpan.FromSeconds(3));
+            TimeSpan.FromSeconds(5));
 
         Assert.Equal(new StreamMetricsSnapshot(0, 0.0), receiver.GetMetricsSnapshot());
     }

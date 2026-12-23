@@ -7,7 +7,10 @@ namespace RemoteDesktop.Host.Input;
 /// <summary>Mô phỏng chuột trên Host (tách interface để kiểm thử không phải điều khiển chuột thật).</summary>
 public interface IMouseSimulator
 {
-    /// <summary>Di chuột tới pixel (x, y) trên màn hình chính (tọa độ vật lý, gốc 0,0 ở góc trái trên).</summary>
+    /// <summary>
+    /// Di chuột tới pixel (x, y) trên desktop ảo (tọa độ vật lý, gốc 0,0 = góc trái trên màn chính;
+    /// màn phụ có thể có tọa độ âm hoặc lớn hơn độ rộng màn chính — US28).
+    /// </summary>
     void MoveTo(int x, int y);
 
     /// <summary>Nhấn (down) hoặc nhả (up) nút: 1 trái, 2 giữa, 3 phải.</summary>

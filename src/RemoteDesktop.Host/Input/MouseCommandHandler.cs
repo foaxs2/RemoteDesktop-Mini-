@@ -15,14 +15,29 @@ public sealed class MouseCommandHandler
     public const int MaxWheelNotches = 20;
 
     private readonly IMouseSimulator _simulator;
-    private readonly Func<(int Width, int Height)> _screenSize;
+    private readonly Func<System.Drawing.Rectangle> _targetBounds;
 
     /// <param name="simulator">Bộ mô phỏng chuột (mặc định Win32 <c>SendInput</c>).</param>
     /// <param name="screenSize">Độ phân giải màn hình chính (mặc định đọc từ Windows mỗi lần dùng).</param>
     public MouseCommandHandler(IMouseSimulator simulator, Func<(int Width, int Height)>? screenSize = null)
     {
         _simulator = simulator ?? throw new ArgumentNullException(nameof(simulator));
-        _screenSize = screenSize ?? DefaultScreenSize;
+        Func<(int Width, int Height)> size = screenSize ?? DefaultScreenSize;
+        _targetBounds = () =>
+        {
+            var (width, height) = size();
+            return new System.Drawing.Rectangle(0, 0, width, height);
+        };
+    }
+
+    /// <summary>
+    /// US28: điều khiển màn hình đang chọn. Tọa độ trong <c>MOUSE_MOVE</c> tính trên màn đó (gốc 0,0 ở góc trái trên
+    /// của màn) và được cộng thêm vị trí của màn trên desktop ảo trước khi gọi <c>SendInput</c>.
+    /// </summary>
+    public MouseCommandHandler(IMouseSimulator simulator, Func<System.Drawing.Rectangle> targetBounds)
+    {
+        _simulator = simulator ?? throw new ArgumentNullException(nameof(simulator));
+        _targetBounds = targetBounds ?? throw new ArgumentNullException(nameof(targetBounds));
     }
 
     /// <summary>Ghi log cảnh báo khi gặp payload sai hoặc SendInput bị chặn.</summary>
@@ -41,8 +56,10 @@ public sealed class MouseCommandHandler
             switch (message.Type)
             {
                 case MessageType.MouseMove when TryParseMove(payload, out int x, out int y):
-                    var (width, height) = _screenSize();
-                    _simulator.MoveTo(Math.Clamp(x, 0, Math.Max(0, width - 1)), Math.Clamp(y, 0, Math.Max(0, height - 1)));
+                    System.Drawing.Rectangle bounds = _targetBounds();
+                    _simulator.MoveTo(
+                        bounds.Left + Math.Clamp(x, 0, Math.Max(0, bounds.Width - 1)),
+                        bounds.Top + Math.Clamp(y, 0, Math.Max(0, bounds.Height - 1)));
                     return true;
 
                 case MessageType.MousePress when TryParseButton(payload, out int pressed):

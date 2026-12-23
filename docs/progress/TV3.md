@@ -8,14 +8,27 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US16` — `HostOverlayWindow` và `SessionLogger`
-* **Nhánh Git hiện tại:** `feature/US16-host-overlay`
-* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`216/216 passed`)
-* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US16-host-overlay` → `develop`, sau đó tách nhánh `feature/US20-toolbar-fullscreen` để triển khai `US20` (gắn sự kiện thật cho Toolbar và chế độ Toàn màn hình `F11`).
+* **US đang làm / vừa xong:** Vừa hoàn thành `US20` — Chế độ Toàn màn hình (`F11`) & hoàn thiện Toolbar `ControllerWindow`
+* **Nhánh Git hiện tại:** `feature/US20-toolbar-fullscreen`
+* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`282/282 passed`)
+* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US20-toolbar-fullscreen` → `develop`, sau đó chuyển sang Sprint 3 (`US25` — Chat).
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US20 — Toolbar `ControllerWindow` & Chế độ Toàn màn hình (`F11`)
+
+* **Ngày:** `2026-12-22`
+* **US / Nhánh:** `US20` (`feature/US20-toolbar-fullscreen`)
+* **Đã hoàn thành:**
+  * [`src/RemoteDesktop.App/Views/ControllerWindow.xaml`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml) & [`ControllerWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs): Gắn sự kiện **Toàn màn hình (`F11`)** (ẩn Toolbar/StatusBar, bỏ padding viewport, phóng đại `WindowStyle.None`), hỗ trợ thoát bằng `F11` hoặc `Esc`, giữ nguyên quy đổi tọa độ chuột; nút **Chat** hiển thị thông báo *"Tính năng này đang phát triển (Sprint 3)."*.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`282/282 passed`)
+* **Cần thành viên tự kiểm tra (Manual):**
+  1. Kết nối Controller tới Host, bấm nút **Toàn màn hình (F11)** hoặc nhấn phím `F11` để vào chế độ toàn màn hình.
+  2. Di chuyển và click chuột ở chế độ toàn màn hình để xác nhận tọa độ chuột vẫn khớp chính xác với màn hình Host.
+  3. Nhấn `F11` hoặc `Esc` để thoát toàn màn hình, đồng thời bấm **Chat** để xác nhận thông báo *"Đang phát triển (Sprint 3)"*.
+* **Ghi chú / Việc còn dở (nếu có):** Không.
 
 ### US16 — Thanh nổi `HostOverlayWindow` & `SessionLogger`
 

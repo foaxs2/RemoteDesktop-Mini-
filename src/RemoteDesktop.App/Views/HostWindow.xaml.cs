@@ -34,19 +34,23 @@ public partial class HostWindow : Window
     private readonly string? _startupError;
     private readonly string _fingerprint = string.Empty;
     private readonly SemaphoreSlim _serverLock = new(1, 1);
+    private readonly AuthRateLimiter _rateLimiter = new();
     private string _currentPassword = string.Empty;
     private string _sharedFolder;
     private bool _isConnected;
     private HostServer? _hostServer;
     private VideoStreamServer? _videoServer;
     private FileChannelServer? _fileServer;
-    private readonly MouseCommandHandler _mouseHandler = new(new Win32InputSimulator());
+    // US28 (TV2): màn hình đang stream/điều khiển; chuột tính tọa độ theo đúng màn đó.
+    private readonly DisplaySelection _display = new();
+    private readonly MouseCommandHandler _mouseHandler;
     private readonly KeyboardCommandHandler _keyboardHandler = new(new Win32InputSimulator());
     private readonly SessionLogger _sessionLogger = new();
     private HostOverlayWindow? _overlayWindow;
 
     public HostWindow()
     {
+        _mouseHandler = new MouseCommandHandler(new Win32InputSimulator(), () => _display.Current.Bounds);
         InitializeComponent();
 
         SessionLogList.ItemsSource = _logs;
@@ -91,10 +95,23 @@ public partial class HostWindow : Window
         await _serverLock.WaitAsync();
         try
         {
-            _fileServer = new FileChannelServer(_transportFactory!, AskFileTransferPermissionAsync);
+            try
+            {
+                Directory.CreateDirectory(_sharedFolder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                AppendLog($"Không tạo được thư mục chia sẻ '{_sharedFolder}': {ex.Message}");
+            }
+
+            _fileServer = new FileChannelServer(
+                _transportFactory!,
+                AskFileTransferPermissionAsync,
+                sharedRootProvider: () => _sharedFolder,
+                requestDownloadPermission: AskFileDownloadPermissionAsync);
             _fileServer.LogMessage += AppendLog;
             await _fileServer.StartAsync();
-            _videoServer = new VideoStreamServer(_transportFactory!);
+            _videoServer = VideoStreamServer.ForDisplay(_transportFactory!, _display);
             _videoServer.LogMessage += AppendLog;
             await _videoServer.StartAsync();
             await StartControlServerLockedAsync();
@@ -131,7 +148,7 @@ public partial class HostWindow : Window
 
     private async Task StartControlServerLockedAsync()
     {
-        var sessionHandler = new ControlSessionHandler(_currentPassword, AskPermissionAsync);
+        var sessionHandler = new ControlSessionHandler(_currentPassword, AskPermissionAsync, _rateLimiter);
         var server = new HostServer(_transportFactory!, sessionHandler);
         var processService = new ProcessService();
         var screenshotService = new ScreenshotService();
@@ -143,9 +160,15 @@ public partial class HostWindow : Window
         server.SessionEnded += OnSessionEnded;
 
         // US12 (TV2): báo độ phân giải vật lý ngay sau AUTH_OK và thực thi gói chuột bằng SendInput.
-        server.ScreenInfoProvider = MouseCommandHandler.CreateScreenInfo;
+        // US28: SCREEN_INFO|rộng|cao|màn đang xem|số màn theo màn hình đang chọn.
+        server.ScreenInfoProvider = _display.CreateScreenInfo;
         server.MessageResponseHandler = async (controller, message, cancellationToken) =>
         {
+            if (message.Type == MessageType.SetQuality)
+            {
+                return HandleSetQuality(message);
+            }
+
             ProtocolMessage? response = await processService
                 .HandleAsync(controller, message, cancellationToken)
                 .ConfigureAwait(false);
@@ -171,6 +194,27 @@ public partial class HostWindow : Window
         };
         await server.StartAsync();
         _hostServer = server;
+    }
+
+    /// <summary>
+    /// US27 + US28 (TV2): áp dụng chất lượng / scale / FPS và (nếu có trường thứ 4) đổi màn hình,
+    /// rồi trả lại <c>SCREEN_INFO</c> mới để Controller quy đổi chuột theo đúng màn đang xem.
+    /// </summary>
+    private ProtocolMessage? HandleSetQuality(ProtocolMessage message)
+    {
+        if (!StreamQuality.TryParse(message, out StreamQuality quality))
+        {
+            AppendLog("Bỏ qua gói SET_QUALITY sai định dạng.");
+            return null;
+        }
+
+        if (quality.Monitor is { } monitor && !_display.TrySelect(monitor))
+        {
+            AppendLog($"Host không có Màn hình {monitor}, giữ màn hình đang xem.");
+        }
+
+        _videoServer?.SetQuality(quality);
+        return _display.CreateScreenInfo();
     }
 
     /// <summary>Dừng rồi mở lại kênh 5000 — dùng khi đổi mật khẩu hoặc chủ máy bấm Ngắt kết nối.</summary>
@@ -270,6 +314,23 @@ public partial class HostWindow : Window
         FileTransferOffer offer,
         CancellationToken cancellationToken)
     {
+        return await AskFilePermissionAsync(controller, offer, isDownload: false, cancellationToken);
+    }
+
+    private async Task<bool> AskFileDownloadPermissionAsync(
+        IPEndPoint controller,
+        FileTransferOffer offer,
+        CancellationToken cancellationToken)
+    {
+        return await AskFilePermissionAsync(controller, offer, isDownload: true, cancellationToken);
+    }
+
+    private async Task<bool> AskFilePermissionAsync(
+        IPEndPoint controller,
+        FileTransferOffer offer,
+        bool isDownload,
+        CancellationToken cancellationToken)
+    {
         var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         FileOfferPromptDialog? dialog = null;
         await Dispatcher.InvokeAsync(() =>
@@ -280,8 +341,9 @@ public partial class HostWindow : Window
                 return;
             }
 
-            AppendLog($"Controller {controller.Address} yêu cầu gửi {offer.FileName} ({offer.Length} byte).");
-            dialog = new FileOfferPromptDialog(controller, offer) { Owner = this };
+            string action = isDownload ? "tải từ Host" : "gửi đến Host";
+            AppendLog($"Controller {controller.Address} yêu cầu {action} {offer.FileName} ({offer.Length} byte).");
+            dialog = new FileOfferPromptDialog(controller, offer, isDownload) { Owner = this };
             dialog.DecisionMade += allowed => decision.TrySetResult(allowed);
             dialog.Closed += (_, _) => decision.TrySetResult(false);
             dialog.Show();
@@ -502,12 +564,11 @@ public partial class HostWindow : Window
 
     private async void OnDisconnectClick(object sender, RoutedEventArgs e)
     {
-        if (_isConnected)
+        if (_isConnected && _hostServer is not null)
         {
-            UpdateConnectionStatus(isConnected: false, statusText: "Đã ngắt kết nối");
+            UpdateConnectionStatus(isConnected: false, statusText: "Đang chờ kết nối");
             AppendLog("Chủ máy đã ngắt kết nối phiên hiện tại.");
-            _videoServer?.SetSessionToken(null);
-            await RestartControlServerAsync();
+            await _hostServer.DisconnectActiveSessionAsync();
         }
         else
         {

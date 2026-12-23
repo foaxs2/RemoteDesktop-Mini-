@@ -15,7 +15,7 @@
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
-    <TextBlock Text="Controller muốn gửi một tệp"
+    <TextBlock x:Name="PromptTitleText"
                FontSize="18"
                FontWeight="SemiBold"
                Foreground="#0F172A" />
