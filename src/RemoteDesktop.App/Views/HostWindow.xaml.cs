@@ -7,6 +7,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
+using RemoteDesktop.Core.Logging;
 using RemoteDesktop.Core.Security;
 using RemoteDesktop.Core.Protocol;
 using RemoteDesktop.Core.Transport;
@@ -43,6 +44,9 @@ public partial class HostWindow : Window
     // US28 (TV2): màn hình đang stream/điều khiển; chuột tính tọa độ theo đúng màn đó.
     private readonly DisplaySelection _display = new();
     private readonly MouseCommandHandler _mouseHandler;
+    private readonly KeyboardCommandHandler _keyboardHandler = new(new Win32InputSimulator());
+    private readonly SessionLogger _sessionLogger = new();
+    private HostOverlayWindow? _overlayWindow;
 
     public HostWindow()
     {
@@ -180,6 +184,10 @@ public partial class HostWindow : Window
             if (MouseCommandHandler.IsMouseMessage(message.Type))
             {
                 _mouseHandler.Handle(message);
+            }
+            else if (KeyboardCommandHandler.IsKeyboardMessage(message.Type))
+            {
+                _keyboardHandler.Handle(message);
             }
 
             return Task.CompletedTask;
@@ -416,17 +424,28 @@ public partial class HostWindow : Window
             StatusPillBorder.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DCFCE7"));
             StatusPillDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#15803D"));
             StatusPillText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#166534"));
+
+            if (_overlayWindow is null)
+            {
+                _overlayWindow = new HostOverlayWindow(statusText.Replace("Đang được điều khiển bởi ", string.Empty));
+                _overlayWindow.DisconnectRequested += () => OnDisconnectClick(this, new RoutedEventArgs());
+                _overlayWindow.Show();
+            }
         }
         else
         {
             StatusPillBorder.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FEF3C7"));
             StatusPillDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#D97706"));
             StatusPillText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#92400E"));
+
+            _overlayWindow?.Close();
+            _overlayWindow = null;
         }
     }
 
     public void AppendLog(string message)
     {
+        _sessionLogger.Log(message);
         string entry = $"[{DateTime.Now:HH:mm:ss}] {message}";
         if (Dispatcher.CheckAccess())
         {

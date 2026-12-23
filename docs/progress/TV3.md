@@ -8,14 +8,58 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US07` — Giao diện `ConnectWindow`, `ControllerWindow` và `RemoteScreenView`
-* **Nhánh Git hiện tại:** `feature/US07-controller-ui`
-* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`60/60 passed`)
-* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US07-controller-ui` → `develop`, sau đó chờ `US09` (Sprint 1) để triển khai `US13` (bắt phím trên `RemoteScreenView`) ở Sprint 2.
+* **US đang làm / vừa xong:** Vừa hoàn thành `US20` — Chế độ Toàn màn hình (`F11`) & hoàn thiện Toolbar `ControllerWindow`
+* **Nhánh Git hiện tại:** `feature/US20-toolbar-fullscreen`
+* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`282/282 passed`)
+* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US20-toolbar-fullscreen` → `develop`, sau đó chuyển sang Sprint 3 (`US25` — Chat).
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US20 — Toolbar `ControllerWindow` & Chế độ Toàn màn hình (`F11`)
+
+* **Ngày:** `2026-12-22`
+* **US / Nhánh:** `US20` (`feature/US20-toolbar-fullscreen`)
+* **Đã hoàn thành:**
+  * [`src/RemoteDesktop.App/Views/ControllerWindow.xaml`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml) & [`ControllerWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs): Gắn sự kiện **Toàn màn hình (`F11`)** (ẩn Toolbar/StatusBar, bỏ padding viewport, phóng đại `WindowStyle.None`), hỗ trợ thoát bằng `F11` hoặc `Esc`, giữ nguyên quy đổi tọa độ chuột; nút **Chat** hiển thị thông báo *"Tính năng này đang phát triển (Sprint 3)."*.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`282/282 passed`)
+* **Cần thành viên tự kiểm tra (Manual):**
+  1. Kết nối Controller tới Host, bấm nút **Toàn màn hình (F11)** hoặc nhấn phím `F11` để vào chế độ toàn màn hình.
+  2. Di chuyển và click chuột ở chế độ toàn màn hình để xác nhận tọa độ chuột vẫn khớp chính xác với màn hình Host.
+  3. Nhấn `F11` hoặc `Esc` để thoát toàn màn hình, đồng thời bấm **Chat** để xác nhận thông báo *"Đang phát triển (Sprint 3)"*.
+* **Ghi chú / Việc còn dở (nếu có):** Không.
+
+### US16 — Thanh nổi `HostOverlayWindow` & `SessionLogger`
+
+* **Ngày:** `2026-12-17`
+* **US / Nhánh:** `US16` (`feature/US16-host-overlay`)
+* **Đã hoàn thành:**
+  * [`src/RemoteDesktop.Core/Logging/SessionLogger.cs`](../../src/RemoteDesktop.Core/Logging/SessionLogger.cs): Ghi nhật ký phiên an toàn đa luồng ra tệp `logs/session-yyyy-MM-dd.log`.
+  * [`src/RemoteDesktop.App/Views/HostOverlayWindow.xaml`](../../src/RemoteDesktop.App/Views/HostOverlayWindow.xaml) & [`HostOverlayWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/HostOverlayWindow.xaml.cs): Thanh nổi (`Topmost=True`, `WindowStyle="None"`, `AllowsTransparency="True"`) ở mép trên giữa màn hình hiển thị chấm xanh, IP Controller và nút **Ngắt kết nối**.
+  * [`src/RemoteDesktop.App/Views/HostWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/HostWindow.xaml.cs): Tự động hiển thị `HostOverlayWindow` khi có kết nối, đóng khi ngắt kết nối và ghi mọi sự kiện qua `SessionLogger`.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`216/216 passed`)
+* **Cần thành viên tự kiểm tra (Manual):**
+  1. Mở Host, kết nối từ Controller và bấm **Cho phép**.
+  2. Kiểm tra thanh nổi `HostOverlayWindow` xuất hiện ở mép trên màn hình, luôn nổi trên các cửa sổ khác; bấm **Ngắt kết nối** trên thanh nổi để xác nhận phiên kết thúc.
+  3. Kiểm tra thư mục `logs/` có tệp `session-yyyy-MM-dd.log` ghi đầy đủ các mốc thời gian sự kiện.
+* **Ghi chú / Việc còn dở (nếu có):** Không.
+
+### US13 — Điều khiển bàn phím từ xa (`KEY_PRESS` / `KEY_RELEASE`)
+
+* **Ngày:** `2026-12-17`
+* **US / Nhánh:** `US13` (`feature/US13-keyboard`)
+* **Đã hoàn thành:**
+  * [`src/RemoteDesktop.App/Controls/RemoteScreenView.xaml.cs`](../../src/RemoteDesktop.App/Controls/RemoteScreenView.xaml.cs): Bắt `PreviewKeyDown` / `PreviewKeyUp` (bao gồm phím hệ thống `Key.System`, `Tab`, `Ctrl`, `Alt`, `Shift`), chuyển sang Win32 Virtual-Key qua `KeyInterop.VirtualKeyFromKey`, theo dõi phím đang giữ và tự nhả toàn bộ (`ReleaseAllKeys()`) khi mất focus (`LostKeyboardFocus`).
+  * [`src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs): Gắn `ScreenView.KeyAction` gửi `KEY_PRESS` / `KEY_RELEASE` qua kênh 5000 và nhả phím khi cửa sổ `Deactivated`.
+  * [`src/RemoteDesktop.Host/Input/Win32InputSimulator.cs`](../../src/RemoteDesktop.Host/Input/Win32InputSimulator.cs): Bổ sung `IKeyboardSimulator` (`KeyDown`, `KeyUp`) dùng Win32 `SendInput` (`INPUT_KEYBOARD`, hỗ trợ `KEYEVENTF_EXTENDEDKEY` và `KEYEVENTF_KEYUP`).
+  * [`src/RemoteDesktop.Host/Input/KeyboardCommandHandler.cs`](../../src/RemoteDesktop.Host/Input/KeyboardCommandHandler.cs) & [`HostWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/HostWindow.xaml.cs): Xử lý và định tuyến `KEY_PRESS` / `KEY_RELEASE` trên Host.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`216/216 passed`)
+* **Cần thành viên tự kiểm tra (Manual):**
+  1. Kết nối Controller tới Host trên 2 máy (hoặc loopback), mở Notepad trên Host.
+  2. Click vào vùng màn hình `RemoteScreenView` trên Controller, gõ chữ, `Tab`, `Ctrl+A`, `Backspace` và kiểm tra Notepad trên Host nhận đúng phím.
+  3. Nhấn giữ `Shift` rồi chuyển focus sang cửa sổ khác (`Alt+Tab` hoặc click ngoài) để xác nhận phím không bị kẹt.
+* **Ghi chú / Việc còn dở (nếu có):** Không.
 
 ### US07 — Giao diện ConnectWindow, ControllerWindow & RemoteScreenView
 

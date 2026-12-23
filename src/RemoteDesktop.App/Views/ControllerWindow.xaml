@@ -76,7 +76,8 @@
     </Grid.RowDefinitions>
 
     <!-- Hàng 0: Top Toolbar -->
-    <Border Grid.Row="0"
+    <Border x:Name="ToolbarBorder"
+            Grid.Row="0"
             Background="#FFFFFF"
             BorderBrush="#E2E8F0"
             BorderThickness="0,0,0,1"
@@ -153,10 +154,11 @@
         <StackPanel Orientation="Horizontal"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Center">
-          <Button Content="Toàn màn hình"
+          <Button x:Name="FullscreenButton"
+                  Content="Toàn màn hình (F11)"
                   Style="{StaticResource ToolbarButtonStyle}"
                   Margin="0,0,8,0"
-                  Click="OnFeaturePendingClick" />
+                  Click="OnToggleFullscreenClick" />
           <Button Content="Ngắt kết nối"
                   Style="{StaticResource DangerToolbarButtonStyle}"
                   Click="OnDisconnectClick" />
@@ -165,12 +167,13 @@
     </Border>
 
     <!-- Hàng 1: Main Viewport -->
-    <Border Grid.Row="1" Background="#0F172A" Padding="16">
+    <Border x:Name="ViewportBorder" Grid.Row="1" Background="#0F172A" Padding="16">
       <controls:RemoteScreenView x:Name="ScreenView" />
     </Border>
 
     <!-- Hàng 2: Bottom StatusBar -->
-    <Border Grid.Row="2"
+    <Border x:Name="StatusBarBorder"
+            Grid.Row="2"
             Background="#F1F5F9"
             BorderBrush="#E2E8F0"
             BorderThickness="0,1,0,0"

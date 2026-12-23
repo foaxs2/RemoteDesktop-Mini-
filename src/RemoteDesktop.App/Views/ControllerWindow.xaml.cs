@@ -65,7 +65,12 @@ public partial class ControllerWindow : Window
         ScreenView.MouseUp += OnScreenMouseUp;
         ScreenView.MouseWheel += OnScreenMouseWheel;
         ScreenView.LostMouseCapture += (_, _) => _mouse?.ReleaseAll();
-        Deactivated += (_, _) => _mouse?.ReleaseAll();
+        ScreenView.KeyAction += OnScreenKeyAction;
+        Deactivated += (_, _) =>
+        {
+            _mouse?.ReleaseAll();
+            ScreenView.ReleaseAllKeys();
+        };
     }
 
     /// <summary>US14: TLS + TOFU cho cả kênh 5000/5001/5002; hộp thoại luôn mở trên UI thread.</summary>
@@ -382,6 +387,26 @@ public partial class ControllerWindow : Window
         e.Handled = true;
     }
 
+    private async void OnScreenKeyAction(ushort virtualKey, bool isDown)
+    {
+        if (_client is not { Status: ControllerConnectionStatus.Connected } client)
+        {
+            return;
+        }
+
+        try
+        {
+            var msg = ProtocolMessage.FromText(
+                isDown ? MessageType.KeyPress : MessageType.KeyRelease,
+                virtualKey.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            await client.SendAsync(msg);
+        }
+        catch
+        {
+            // Ignore send errors if connection is closing.
+        }
+    }
+
     private static RemoteMouseButton? ToRemoteButton(MouseButton button) => button switch
     {
         MouseButton.Left => RemoteMouseButton.Left,
@@ -489,11 +514,72 @@ public partial class ControllerWindow : Window
         _lifetime.Dispose();
     }
 
+    private bool _isFullscreen;
+    private WindowStyle _savedWindowStyle;
+    private WindowState _savedWindowState;
+    private ResizeMode _savedResizeMode;
+
+    private void OnToggleFullscreenClick(object sender, RoutedEventArgs e)
+    {
+        ToggleFullscreen();
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.F11)
+        {
+            e.Handled = true;
+            ToggleFullscreen();
+            return;
+        }
+
+        if (e.Key == Key.Escape && _isFullscreen)
+        {
+            e.Handled = true;
+            ToggleFullscreen();
+            return;
+        }
+
+        base.OnPreviewKeyDown(e);
+    }
+
+    private void ToggleFullscreen()
+    {
+        if (!_isFullscreen)
+        {
+            _savedWindowStyle = WindowStyle;
+            _savedWindowState = WindowState;
+            _savedResizeMode = ResizeMode;
+
+            ToolbarBorder.Visibility = Visibility.Collapsed;
+            StatusBarBorder.Visibility = Visibility.Collapsed;
+            ViewportBorder.Padding = new Thickness(0);
+
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Maximized;
+            FullscreenButton.Content = "Thoát toàn màn hình (F11)";
+            _isFullscreen = true;
+        }
+        else
+        {
+            ToolbarBorder.Visibility = Visibility.Visible;
+            StatusBarBorder.Visibility = Visibility.Visible;
+            ViewportBorder.Padding = new Thickness(16);
+
+            WindowStyle = _savedWindowStyle;
+            ResizeMode = _savedResizeMode;
+            WindowState = _savedWindowState;
+            FullscreenButton.Content = "Toàn màn hình (F11)";
+            _isFullscreen = false;
+        }
+    }
+
     private void OnFeaturePendingClick(object sender, RoutedEventArgs e)
     {
         MessageBox.Show(
             this,
-            "Chức năng này sẽ được gắn sự kiện ở US20 (Sprint 2) và Sprint 3.",
+            "Tính năng này đang phát triển (Sprint 3).",
             "Thông báo",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
