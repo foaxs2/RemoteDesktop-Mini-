@@ -152,6 +152,18 @@
                      Visibility="Collapsed" />
           </Grid>
 
+          <CheckBox x:Name="HostClipboardSyncCheckBox"
+                    Content="Đồng bộ Clipboard"
+                    IsChecked="True"
+                    VerticalAlignment="Center"
+                    Foreground="#0F172A"
+                    FontSize="12"
+                    Margin="0,0,12,0"
+                    Cursor="Hand"
+                    ToolTip="Bật/tắt đồng bộ Clipboard văn bản 2 chiều"
+                    Checked="OnClipboardSyncToggleChanged"
+                    Unchecked="OnClipboardSyncToggleChanged" />
+
           <Button x:Name="DisconnectButton"
                   Content="Ngắt kết nối"
                   Style="{StaticResource DangerButtonStyle}"
