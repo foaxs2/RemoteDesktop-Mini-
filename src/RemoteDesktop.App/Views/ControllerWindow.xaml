@@ -113,7 +113,23 @@
                   Margin="0,0,4,0"
                   Click="OnSharedDirectoryClick" />
           <Button Content="Truyền file" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFileTransferClick" />
-          <Button Content="Chat" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Click="OnFeaturePendingClick" />
+          <Grid Margin="0,0,4,0">
+            <Button x:Name="ChatButton"
+                    Content="Chat"
+                    Style="{StaticResource ToolbarButtonStyle}"
+                    Click="OnChatClick" />
+            <Ellipse x:Name="ChatUnreadBadge"
+                     Width="9"
+                     Height="9"
+                     Fill="#DC2626"
+                     Stroke="#FFFFFF"
+                     StrokeThickness="1.5"
+                     HorizontalAlignment="Right"
+                     VerticalAlignment="Top"
+                     Margin="0,3,3,0"
+                     IsHitTestVisible="False"
+                     Visibility="Collapsed" />
+          </Grid>
 
           <Rectangle Width="1" Height="20" Fill="#E2E8F0" Margin="6,0" />
 

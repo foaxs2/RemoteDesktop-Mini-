@@ -103,6 +103,29 @@ public sealed class HostServer : IAsyncDisposable
     }
 
     /// <summary>
+    /// Gửi một gói tin từ Host xuống Controller đang giữ phiên (ví dụ gói <see cref="MessageType.Chat"/>).
+    /// </summary>
+    public async Task<bool> SendToActiveSessionAsync(
+        ProtocolMessage message,
+        CancellationToken cancellationToken = default)
+    {
+        ActiveSession? session;
+        lock (_sessionLock)
+        {
+            session = _activeSession;
+        }
+
+        if (session is null)
+        {
+            return false;
+        }
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session.LifetimeToken);
+        await session.MessageIO.WriteAsync(message, linked.Token).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
     /// US15: ngắt kết nối phiên hiện tại một cách chủ động — gửi <c>DISCONNECT|&lt;lý do&gt;</c>
     /// qua kênh 5000, đóng sạch phiên, kích hoạt <see cref="SessionEnded"/> và giữ listener sẵn sàng đón phiên mới.
     /// </summary>
@@ -236,6 +259,11 @@ public sealed class HostServer : IAsyncDisposable
                     return;
                 }
 
+                // Đăng ký token cho kênh 5001/5002 ngay lập tức trước khi ghi SCREEN_INFO / log
+                // để tránh race condition khi Controller mở kênh hình ngay sau khi nhận AUTH_OK.
+                authenticated = true;
+                SessionAuthenticated?.Invoke(remoteEndpoint, sessionToken);
+
                 if (ScreenInfoProvider is { } screenInfo)
                 {
                     await messageIO.WriteAsync(screenInfo(), cancellationToken).ConfigureAwait(false);
@@ -259,8 +287,6 @@ public sealed class HostServer : IAsyncDisposable
                 session.StartWatchdog();
 
                 LogMessage?.Invoke($"Controller {remoteEndpoint.Address} đã kết nối");
-                authenticated = true;
-                SessionAuthenticated?.Invoke(remoteEndpoint, sessionToken);
 
                 CancellationToken sessionTokenCt = session.LifetimeToken;
                 while (!sessionTokenCt.IsCancellationRequested)
