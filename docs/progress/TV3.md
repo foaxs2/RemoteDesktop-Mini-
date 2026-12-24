@@ -8,14 +8,29 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa triển khai `US25` — Chat hai chiều (`ChatWindow`, nút Chat + chấm đỏ nhấp nháy trên `ControllerWindow` & `HostWindow`, `HostServer.SendToActiveSessionAsync`, `ChatTests.cs`) — **chờ chạy `dotnet build` / `dotnet test` trên máy thật & kiểm thử tay**
-* **Nhánh Git hiện tại:** `feature/US25-chat`
-* **Trạng thái Build / Test:** Chưa xác minh được trong sandbox (bị chặn quyền đọc `.gitconfig` và NuGet cache `System.Drawing.Common` ngoài thư mục kết nối). Cần người dùng chạy `dotnet build` và `dotnet test` trên PowerShell cá nhân.
-* **Bước tiếp theo khi mở phiên mới:** Chạy `dotnet build` & `dotnet test`, kiểm thử tay `US25` (1 hoặc 2 máy), commit/push tạo PR vào `develop`; sau đó sang `US26` (Clipboard & `TYPE_TEXT`).
+* **US đang làm / vừa xong:** Vừa triển khai `US29` — Tự động kết nối lại (AutoReconnect 3 lần × 3s), lớp phủ thử lại & phím tắt `Ctrl+Shift+S` — **chờ chạy `dotnet build` / `dotnet test` trên máy thật & kiểm thử tay**
+* **Nhánh Git hiện tại:** `feature/US29-auto-reconnect`
+* **Trạng thái Build / Test:** Chờ người dùng xác minh `dotnet build` & `dotnet test` trên PowerShell cá nhân.
+* **Bước tiếp theo khi mở phiên mới:** Kiểm thử tay `US29` (ngắt Wi-Fi / dừng Host tạm thời, phím tắt `F11` và `Ctrl+Shift+S`), commit/push tạo PR vào `develop`. Sau khi `US30` hoàn tất sẽ làm `US31` (Publish `.exe` single-file).
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US29 — Tự động kết nối lại (`AutoReconnectService`) & Hoàn thiện UX
+
+* **Ngày:** `2026-12-24`
+* **US / Nhánh:** `US29` (`feature/US29-auto-reconnect`)
+* **Đã hoàn thành:**
+  * [`src/RemoteDesktop.Controller/Client/AutoReconnectService.cs`](../../src/RemoteDesktop.Controller/Client/AutoReconnectService.cs) (mới): Dịch vụ tự kết nối lại tối đa `3` lần cách nhau `3` giây (`TryReconnectAsync`), định dạng thông báo `"Mất kết nối, đang thử lại (1/3)..."`, và lọc bỏ các lý do ngắt chủ động / từ chối / sai mật khẩu (`ShouldAutoReconnect`).
+  * [`src/RemoteDesktop.App/Views/ControllerWindow.xaml`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml) & [`ControllerWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs): Thêm lớp phủ `ReconnectOverlay` trên viewport khi mất kết nối bất ngờ (bao gồm quá 10s không có `PONG`), tự thử lại tối đa 3 lần (dọn tài nguyên cũ, tạo kết nối mới, xác thực và mở lại kênh hình 5001); bổ sung phím tắt **`Ctrl+Shift+S`** để chụp ảnh màn hình nhanh (giữ nguyên `F11`/`Esc` và tiêu đề có IP).
+  * [`src/RemoteDesktop.Tests/AutoReconnectTests.cs`](../../src/RemoteDesktop.Tests/AutoReconnectTests.cs) (mới, 11 test cases): Phủ đủ thành công ngay lần 1, thử lại thành công lần 2 sau ngoại lệ, thất bại sau 3 lần thử và bộ lọc lý do ngắt kết nối `ShouldAutoReconnect`.
+* **Kết quả kiểm thử tự động:** Chờ người dùng chạy `dotnet build` & `dotnet test` trên máy thật.
+* **Cần thành viên tự kiểm tra (Manual):**
+  1. Kết nối Controller ↔ Host, sau đó ngắt Wi-Fi / mạng LAN (hoặc kill tiến trình Host trong vài giây) → xác nhận Controller hiện lớp phủ *"Mất kết nối, đang thử lại (1/3)..."* đến `(3/3)`.
+  2. Bật lại mạng / mở lại Host trong lúc đang thử lại → xác nhận tự kết nối lại và hiển thị màn hình bình thường (hoặc hiện thông báo thất bại sau 3 lần).
+  3. Nhấn **`Ctrl+Shift+S`** trong `ControllerWindow` để xác nhận mở hộp thoại chụp ảnh màn hình gốc; kiểm tra **`F11`** và tiêu đề cửa sổ có IP Host.
+* **Ghi chú / Việc còn dở (nếu có):** Không.
 
 ### US25 — Chat hai chiều (`CHAT`)
 
