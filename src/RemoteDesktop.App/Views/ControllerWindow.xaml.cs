@@ -19,6 +19,7 @@ using RemoteDesktop.Core.Protocol;
 using RemoteDesktop.Core.Security;
 using RemoteDesktop.Core.Transport;
 using RemoteDesktop.Controller.Files;
+using RemoteDesktop.Host.Input;
 using RemoteDesktop.App.Views.Panels;
 
 namespace RemoteDesktop.App.Views;
@@ -47,6 +48,9 @@ public partial class ControllerWindow : Window
     private readonly DispatcherTimer _chatBlinkTimer;
     private bool _chatHasUnread;
     private bool _chatBlinkVisible;
+    private readonly ClipboardSyncService _clipboardSync = new();
+    private readonly DispatcherTimer _clipboardPollTimer;
+    private bool _clipboardPollInFlight;
     private string? _sessionToken;
     private HostScreenInfo? _hostScreen;
     private int _wheelRemainder;
@@ -59,6 +63,8 @@ public partial class ControllerWindow : Window
         _hostIp = hostIp;
         _password = password;
         _transportFactory = CreateTlsTransportFactory();
+        _clipboardPollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+        _clipboardPollTimer.Tick += async (_, _) => await PollAndSendClipboardAsync();
         _chatBlinkTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
         _chatBlinkTimer.Tick += (_, _) =>
         {
@@ -159,6 +165,8 @@ public partial class ControllerWindow : Window
         }
 
         _sessionToken = sessionToken;
+        _clipboardSync.Reset();
+        _clipboardPollTimer.Start();
         // US27 (TV2): báo Host mức chất lượng đang chọn ngay khi vào phiên.
         await SendQualityAsync();
 
@@ -275,6 +283,14 @@ public partial class ControllerWindow : Window
             return;
         }
 
+        if (message.Type == MessageType.Clipboard)
+        {
+            // US26: đồng bộ Clipboard văn bản 2 chiều, nguyên payload UTF-8.
+            string text = message.GetText();
+            Dispatcher.InvokeAsync(() => ApplyRemoteClipboard(text));
+            return;
+        }
+
         if (HostScreenInfo.TryParse(message, out HostScreenInfo info))
         {
             Dispatcher.InvokeAsync(() =>
@@ -361,6 +377,105 @@ public partial class ControllerWindow : Window
 
         await client.SendAsync(ProtocolMessage.FromText(MessageType.Chat, text), _lifetime.Token);
         _chatMessages.Add(new ChatMessageItem("Bạn", text, DateTime.Now, isFromSelf: true));
+    }
+
+    // ---------- US26 (TV3): Đồng bộ Clipboard 2 chiều & Gửi văn bản tiếng Việt (TYPE_TEXT) ----------
+
+    private void OnClipboardSyncToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || ClipboardSyncCheckBox is null)
+        {
+            return;
+        }
+
+        bool enabled = ClipboardSyncCheckBox.IsChecked == true;
+        _clipboardSync.IsEnabled = enabled;
+    }
+
+    private async Task PollAndSendClipboardAsync()
+    {
+        if (_closing ||
+            _clipboardPollInFlight ||
+            _client?.Status != ControllerConnectionStatus.Connected ||
+            !_clipboardSync.IsEnabled)
+        {
+            return;
+        }
+
+        _clipboardPollInFlight = true;
+        try
+        {
+            string? text = null;
+            try
+            {
+                if (Clipboard.ContainsText())
+                {
+                    text = Clipboard.GetText();
+                }
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                return;
+            }
+
+            if (_clipboardSync.ShouldSendLocalText(text))
+            {
+                await _client.SendAsync(ProtocolMessage.FromText(MessageType.Clipboard, text!), _lifetime.Token);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            _clipboardPollInFlight = false;
+        }
+    }
+
+    private void ApplyRemoteClipboard(string text)
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        try
+        {
+            _clipboardSync.ApplyRemoteText(text, value => Clipboard.SetText(value));
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+        }
+    }
+
+    private void OnTypeTextClick(object sender, RoutedEventArgs e)
+    {
+        if (_client?.Status != ControllerConnectionStatus.Connected)
+        {
+            MessageBox.Show(
+                this,
+                "Hãy kết nối và xác thực với Host trước khi gửi văn bản.",
+                "Chưa kết nối",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        var dialog = new TypeTextDialog(SendTypeTextAsync)
+        {
+            Owner = this
+        };
+        dialog.ShowDialog();
+    }
+
+    private async Task SendTypeTextAsync(string text)
+    {
+        if (_client is not { Status: ControllerConnectionStatus.Connected } client)
+        {
+            throw new InvalidOperationException("Chưa kết nối với Host.");
+        }
+
+        await client.SendAsync(ProtocolMessage.FromText(MessageType.TypeText, text), _lifetime.Token);
     }
 
     // ---------- US28 (TV2): chọn màn hình của Host ----------
@@ -754,6 +869,8 @@ public partial class ControllerWindow : Window
         _sharedDirectoryWindow = null;
         _fileTransferWindow?.Close();
         _fileTransferWindow = null;
+        _clipboardPollTimer.Stop();
+        _clipboardSync.Reset();
         SetChatUnread(false);
         _chatWindow?.ForceClose();
         _chatWindow = null;

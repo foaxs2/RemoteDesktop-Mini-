@@ -12,6 +12,10 @@
 * **Nhánh Git hiện tại:** `feature/US29-auto-reconnect`
 * **Trạng thái Build / Test:** Chờ người dùng xác minh `dotnet build` & `dotnet test` trên PowerShell cá nhân.
 * **Bước tiếp theo khi mở phiên mới:** Kiểm thử tay `US29` (ngắt Wi-Fi / dừng Host tạm thời, phím tắt `F11` và `Ctrl+Shift+S`), commit/push tạo PR vào `develop`. Sau khi `US30` hoàn tất sẽ làm `US31` (Publish `.exe` single-file).
+* **US đang làm / vừa xong:** Vừa triển khai `US26` — Đồng bộ Clipboard văn bản 2 chiều & Gửi văn bản tiếng Việt (`TYPE_TEXT`) — **chờ chạy `dotnet build` / `dotnet test` trên máy thật & kiểm thử tay**
+* **Nhánh Git hiện tại:** `feature/US26-clipboard`
+* **Trạng thái Build / Test:** Chờ người dùng xác minh `dotnet build` & `dotnet test` trên PowerShell cá nhân (do sandbox không đọc được NuGet cache `System.Drawing.Common`).
+* **Bước tiếp theo khi mở phiên mới:** Kiểm thử tay `US26`, commit/push tạo PR vào `develop`; sau đó sang `US29` (AutoReconnect & hoàn thiện UX).
 
 ---
 
@@ -30,6 +34,21 @@
   1. Kết nối Controller ↔ Host, sau đó ngắt Wi-Fi / mạng LAN (hoặc kill tiến trình Host trong vài giây) → xác nhận Controller hiện lớp phủ *"Mất kết nối, đang thử lại (1/3)..."* đến `(3/3)`.
   2. Bật lại mạng / mở lại Host trong lúc đang thử lại → xác nhận tự kết nối lại và hiển thị màn hình bình thường (hoặc hiện thông báo thất bại sau 3 lần).
   3. Nhấn **`Ctrl+Shift+S`** trong `ControllerWindow` để xác nhận mở hộp thoại chụp ảnh màn hình gốc; kiểm tra **`F11`** và tiêu đề cửa sổ có IP Host.
+### US26 — Đồng bộ Clipboard văn bản 2 chiều & Gửi văn bản tiếng Việt (`TYPE_TEXT`)
+
+* **Ngày:** `2026-12-24`
+* **US / Nhánh:** `US26` (`feature/US26-clipboard`)
+* **Đã hoàn thành:**
+  * [`src/RemoteDesktop.Host/Input/ClipboardSyncService.cs`](../../src/RemoteDesktop.Host/Input/ClipboardSyncService.cs) (mới): Logic đồng bộ Clipboard 2 chiều có công tắc Bật/Tắt (`IsEnabled`), giới hạn `1 MB` UTF-8 cho `CLIPBOARD`, cờ chống vòng lặp vọng ngược (`ShouldSendLocalText` / `ApplyRemoteText`), và `HandleTypeText` (giới hạn `64 KB` UTF-8, ghi Clipboard + đánh dấu chống vọng ngược + mô phỏng `Ctrl+V`). Không sửa `RemoteDesktop.Core`.
+  * [`src/RemoteDesktop.App/Views/Panels/TypeTextDialog.xaml`](../../src/RemoteDesktop.App/Views/Panels/TypeTextDialog.xaml) & [`TypeTextDialog.xaml.cs`](../../src/RemoteDesktop.App/Views/Panels/TypeTextDialog.xaml.cs) (mới): Hộp thoại **Gửi văn bản tiếng Việt sang Host** có bộ đếm dung lượng UTF-8 (`65,536 byte`) và kiểm tra vượt giới hạn trước khi gửi.
+  * [`src/RemoteDesktop.App/Views/ControllerWindow.xaml`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml) & [`ControllerWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs): Thêm công tắc `CheckBox` **Clipboard** và nút **Gửi văn bản** trên Toolbar; polling nhẹ 800 ms gửi `MessageType.Clipboard` khi bật & thay đổi; nhận `CLIPBOARD` từ Host qua `ApplyRemoteClipboard` (bắt `COMException`).
+  * [`src/RemoteDesktop.App/Views/HostWindow.xaml`](../../src/RemoteDesktop.App/Views/HostWindow.xaml) & [`HostWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/HostWindow.xaml.cs): Thêm công tắc **Đồng bộ Clipboard** trên Top Bar; polling nhẹ 800 ms gửi `CLIPBOARD` xuống Controller; định tuyến `MessageType.Clipboard` và `MessageType.TypeText` (ghi Clipboard rồi chờ 50 ms gửi `Ctrl+V`).
+  * [`src/RemoteDesktop.Tests/ClipboardSyncTests.cs`](../../src/RemoteDesktop.Tests/ClipboardSyncTests.cs) (mới, 5 test): Kiểm tra chống vọng ngược, công tắc Bật/Tắt, từ chối vượt giới hạn `1 MB`/`64 KB`, thứ tự phím `Ctrl+V` cho `TYPE_TEXT`, và round-trip `CLIPBOARD`/`TYPE_TEXT` qua TCP loopback.
+* **Kết quả kiểm thử tự động:** Chờ người dùng chạy `dotnet build` & `dotnet test` trên máy thật.
+* **Cần thành viên tự kiểm tra (Manual, 1 máy hoặc 2 máy LAN):**
+  1. Kết nối Host ↔ Controller, thử **Copy** một đoạn tiếng Việt có dấu trên Controller rồi **Ctrl+V** trên Host (và ngược lại) để xác nhận đồng bộ 2 chiều hoạt động và không lặp vô hạn.
+  2. Tắt công tắc **Clipboard**, copy chuỗi mới → xác nhận chuỗi mới không bị đồng bộ sang bên kia.
+  3. Mở Notepad trên Host, bấm **Gửi văn bản** trên Controller, nhập/dán *"Báo cáo tuần | Tiếng Việt có dấu"* → bấm **Gửi sang Host** và xác nhận văn bản xuất hiện đúng tại con trỏ Notepad.
 * **Ghi chú / Việc còn dở (nếu có):** Không.
 
 ### US25 — Chat hai chiều (`CHAT`)

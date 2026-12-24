@@ -130,6 +130,22 @@
                      IsHitTestVisible="False"
                      Visibility="Collapsed" />
           </Grid>
+          <Button x:Name="TypeTextButton"
+                  Content="Gửi văn bản"
+                  Style="{StaticResource ToolbarButtonStyle}"
+                  Margin="0,0,4,0"
+                  Click="OnTypeTextClick" />
+          <CheckBox x:Name="ClipboardSyncCheckBox"
+                    Content="Clipboard"
+                    IsChecked="True"
+                    VerticalAlignment="Center"
+                    Foreground="#0F172A"
+                    FontSize="12"
+                    Margin="4,0,6,0"
+                    Cursor="Hand"
+                    ToolTip="Bật/tắt đồng bộ Clipboard văn bản 2 chiều"
+                    Checked="OnClipboardSyncToggleChanged"
+                    Unchecked="OnClipboardSyncToggleChanged" />
 
           <Rectangle Width="1" Height="20" Fill="#E2E8F0" Margin="6,0" />
 
