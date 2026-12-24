@@ -54,11 +54,17 @@ public partial class HostWindow : Window
     private bool _chatHasUnread;
     private bool _chatBlinkVisible;
     private string _connectedControllerIp = string.Empty;
+    private readonly Win32InputSimulator _inputSimulator = new();
+    private readonly ClipboardSyncService _clipboardSync = new();
+    private readonly DispatcherTimer _clipboardPollTimer;
+    private bool _clipboardPollInFlight;
 
     public HostWindow()
     {
-        _mouseHandler = new MouseCommandHandler(new Win32InputSimulator(), () => _display.Current.Bounds);
+        _mouseHandler = new MouseCommandHandler(_inputSimulator, () => _display.Current.Bounds);
         InitializeComponent();
+        _clipboardPollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+        _clipboardPollTimer.Tick += async (_, _) => await PollAndSendClipboardAsync();
         _chatBlinkTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
         _chatBlinkTimer.Tick += (_, _) =>
         {
@@ -206,6 +212,18 @@ public partial class HostWindow : Window
                 // US25: nguyên payload UTF-8, KHÔNG tách dấu '|'.
                 string text = message.GetText();
                 Dispatcher.InvokeAsync(() => HandleIncomingChat(text));
+            }
+            else if (message.Type == MessageType.Clipboard)
+            {
+                // US26: đồng bộ Clipboard văn bản 2 chiều, nguyên payload UTF-8.
+                string text = message.GetText();
+                Dispatcher.InvokeAsync(() => ApplyRemoteClipboard(text));
+            }
+            else if (message.Type == MessageType.TypeText)
+            {
+                // US26: ghi Clipboard (chống vọng ngược) rồi mô phỏng Ctrl+V để dán tiếng Việt có dấu.
+                string text = message.GetText();
+                Dispatcher.InvokeAsync(() => HandleIncomingTypeText(text));
             }
             else if (MouseCommandHandler.IsMouseMessage(message.Type))
             {
@@ -452,6 +470,8 @@ public partial class HostWindow : Window
             StatusPillText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#166534"));
 
             _connectedControllerIp = statusText.Replace("Đang được điều khiển bởi ", string.Empty);
+            _clipboardSync.Reset();
+            _clipboardPollTimer.Start();
             if (_overlayWindow is null)
             {
                 _overlayWindow = new HostOverlayWindow(_connectedControllerIp);
@@ -466,6 +486,8 @@ public partial class HostWindow : Window
             StatusPillText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#92400E"));
 
             _connectedControllerIp = string.Empty;
+            _clipboardPollTimer.Stop();
+            _clipboardSync.Reset();
             SetChatUnread(false);
             _chatWindow?.ForceClose();
             _chatWindow = null;
@@ -474,6 +496,102 @@ public partial class HostWindow : Window
             _overlayWindow?.Close();
             _overlayWindow = null;
         }
+    }
+
+    private void OnClipboardSyncToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || HostClipboardSyncCheckBox is null)
+        {
+            return;
+        }
+
+        bool enabled = HostClipboardSyncCheckBox.IsChecked == true;
+        _clipboardSync.IsEnabled = enabled;
+        AppendLog(enabled ? "Đã bật đồng bộ Clipboard 2 chiều." : "Đã tắt đồng bộ Clipboard 2 chiều.");
+    }
+
+    private async Task PollAndSendClipboardAsync()
+    {
+        if (_clipboardPollInFlight || !_isConnected || _hostServer is null || !_clipboardSync.IsEnabled)
+        {
+            return;
+        }
+
+        _clipboardPollInFlight = true;
+        try
+        {
+            string? text = null;
+            try
+            {
+                if (Clipboard.ContainsText())
+                {
+                    text = Clipboard.GetText();
+                }
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                return;
+            }
+
+            if (_clipboardSync.ShouldSendLocalText(text))
+            {
+                await _hostServer.SendToActiveSessionAsync(ProtocolMessage.FromText(MessageType.Clipboard, text!));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException or ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            _clipboardPollInFlight = false;
+        }
+    }
+
+    private void ApplyRemoteClipboard(string text)
+    {
+        try
+        {
+            _clipboardSync.ApplyRemoteText(text, value => Clipboard.SetText(value));
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            AppendLog("Không ghi được Clipboard (đang bị ứng dụng khác khóa).");
+        }
+    }
+
+    private async void HandleIncomingTypeText(string text)
+    {
+        try
+        {
+            // Tách việc ghi Clipboard trên UI thread và chờ ngắn trước khi gửi Ctrl+V để ứng dụng đích nhận kịp.
+            bool valid = _clipboardSync.HandleTypeText(
+                text,
+                value => Clipboard.SetText(value),
+                new Win32NoOpKeyboard());
+            if (!valid)
+            {
+                AppendLog("Bỏ qua gói TYPE_TEXT rỗng hoặc vượt giới hạn 64 KB.");
+                return;
+            }
+
+            await Task.Delay(50);
+            ClipboardSyncService.SendCtrlV(_inputSimulator);
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            AppendLog("Không thể dán TYPE_TEXT vì Clipboard đang bị khóa.");
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"Lỗi xử lý TYPE_TEXT: {ex.Message}");
+        }
+    }
+
+    private sealed class Win32NoOpKeyboard : IKeyboardSimulator
+    {
+        public void KeyDown(ushort virtualKey) { }
+
+        public void KeyUp(ushort virtualKey) { }
     }
 
     private void HandleIncomingChat(string text)
