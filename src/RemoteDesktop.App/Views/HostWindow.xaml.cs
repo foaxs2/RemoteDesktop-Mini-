@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using RemoteDesktop.Core.Logging;
 using RemoteDesktop.Core.Security;
@@ -47,11 +48,30 @@ public partial class HostWindow : Window
     private readonly KeyboardCommandHandler _keyboardHandler = new(new Win32InputSimulator());
     private readonly SessionLogger _sessionLogger = new();
     private HostOverlayWindow? _overlayWindow;
+    private readonly ObservableCollection<ChatMessageItem> _chatMessages = new();
+    private ChatWindow? _chatWindow;
+    private readonly DispatcherTimer _chatBlinkTimer;
+    private bool _chatHasUnread;
+    private bool _chatBlinkVisible;
+    private string _connectedControllerIp = string.Empty;
 
     public HostWindow()
     {
         _mouseHandler = new MouseCommandHandler(new Win32InputSimulator(), () => _display.Current.Bounds);
         InitializeComponent();
+        _chatBlinkTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
+        _chatBlinkTimer.Tick += (_, _) =>
+        {
+            if (!_chatHasUnread)
+            {
+                _chatBlinkTimer.Stop();
+                HostChatUnreadBadge.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            _chatBlinkVisible = !_chatBlinkVisible;
+            HostChatUnreadBadge.Visibility = _chatBlinkVisible ? Visibility.Visible : Visibility.Collapsed;
+        };
 
         SessionLogList.ItemsSource = _logs;
         _sharedFolder = Path.Combine(
@@ -181,7 +201,13 @@ public partial class HostWindow : Window
         };
         server.MessageHandler = (_, message, _) =>
         {
-            if (MouseCommandHandler.IsMouseMessage(message.Type))
+            if (message.Type == MessageType.Chat)
+            {
+                // US25: nguyên payload UTF-8, KHÔNG tách dấu '|'.
+                string text = message.GetText();
+                Dispatcher.InvokeAsync(() => HandleIncomingChat(text));
+            }
+            else if (MouseCommandHandler.IsMouseMessage(message.Type))
             {
                 _mouseHandler.Handle(message);
             }
@@ -425,9 +451,10 @@ public partial class HostWindow : Window
             StatusPillDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#15803D"));
             StatusPillText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#166534"));
 
+            _connectedControllerIp = statusText.Replace("Đang được điều khiển bởi ", string.Empty);
             if (_overlayWindow is null)
             {
-                _overlayWindow = new HostOverlayWindow(statusText.Replace("Đang được điều khiển bởi ", string.Empty));
+                _overlayWindow = new HostOverlayWindow(_connectedControllerIp);
                 _overlayWindow.DisconnectRequested += () => OnDisconnectClick(this, new RoutedEventArgs());
                 _overlayWindow.Show();
             }
@@ -438,9 +465,93 @@ public partial class HostWindow : Window
             StatusPillDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#D97706"));
             StatusPillText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#92400E"));
 
+            _connectedControllerIp = string.Empty;
+            SetChatUnread(false);
+            _chatWindow?.ForceClose();
+            _chatWindow = null;
+            _chatMessages.Clear();
+
             _overlayWindow?.Close();
             _overlayWindow = null;
         }
+    }
+
+    private void HandleIncomingChat(string text)
+    {
+        _chatMessages.Add(new ChatMessageItem("Controller", text, DateTime.Now, isFromSelf: false));
+        if (_chatWindow is not { IsVisible: true })
+        {
+            SetChatUnread(true);
+        }
+    }
+
+    private void SetChatUnread(bool hasUnread)
+    {
+        _chatHasUnread = hasUnread;
+        if (hasUnread)
+        {
+            _chatBlinkVisible = true;
+            HostChatUnreadBadge.Visibility = Visibility.Visible;
+            if (!_chatBlinkTimer.IsEnabled)
+            {
+                _chatBlinkTimer.Start();
+            }
+        }
+        else
+        {
+            _chatBlinkTimer.Stop();
+            _chatBlinkVisible = false;
+            HostChatUnreadBadge.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OnChatClick(object sender, RoutedEventArgs e)
+    {
+        if (!_isConnected || _hostServer is null)
+        {
+            MessageBox.Show(
+                this,
+                "Chưa có Controller nào đang kết nối.",
+                "Chưa kết nối",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        SetChatUnread(false);
+        if (_chatWindow is null)
+        {
+            string title = string.IsNullOrWhiteSpace(_connectedControllerIp)
+                ? "Chat với Controller"
+                : $"Chat với Controller ({_connectedControllerIp})";
+            _chatWindow = new ChatWindow(title, _chatMessages, SendChatAsync)
+            {
+                Owner = this
+            };
+        }
+
+        if (!_chatWindow.IsVisible)
+        {
+            _chatWindow.Show();
+        }
+
+        _chatWindow.Activate();
+    }
+
+    private async Task SendChatAsync(string text)
+    {
+        if (!_isConnected || _hostServer is null)
+        {
+            throw new InvalidOperationException("Chưa có Controller nào đang kết nối.");
+        }
+
+        bool sent = await _hostServer.SendToActiveSessionAsync(ProtocolMessage.FromText(MessageType.Chat, text));
+        if (!sent)
+        {
+            throw new InvalidOperationException("Phiên kết nối đã đóng.");
+        }
+
+        _chatMessages.Add(new ChatMessageItem("Bạn", text, DateTime.Now, isFromSelf: true));
     }
 
     public void AppendLog(string message)

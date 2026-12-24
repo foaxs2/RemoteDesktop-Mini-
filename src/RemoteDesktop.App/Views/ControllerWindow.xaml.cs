@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Diagnostics;
@@ -41,6 +42,11 @@ public partial class ControllerWindow : Window
     private ProcessManagerWindow? _processManagerWindow;
     private FileTransferWindow? _fileTransferWindow;
     private SharedDirectoryBrowserWindow? _sharedDirectoryWindow;
+    private readonly ObservableCollection<ChatMessageItem> _chatMessages = new();
+    private ChatWindow? _chatWindow;
+    private readonly DispatcherTimer _chatBlinkTimer;
+    private bool _chatHasUnread;
+    private bool _chatBlinkVisible;
     private string? _sessionToken;
     private HostScreenInfo? _hostScreen;
     private int _wheelRemainder;
@@ -51,6 +57,19 @@ public partial class ControllerWindow : Window
         _hostIp = hostIp;
         _password = password;
         _transportFactory = CreateTlsTransportFactory();
+        _chatBlinkTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
+        _chatBlinkTimer.Tick += (_, _) =>
+        {
+            if (!_chatHasUnread)
+            {
+                _chatBlinkTimer.Stop();
+                ChatUnreadBadge.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            _chatBlinkVisible = !_chatBlinkVisible;
+            ChatUnreadBadge.Visibility = _chatBlinkVisible ? Visibility.Visible : Visibility.Collapsed;
+        };
 
         Title = $"RemoteDesktop Mini — Điều khiển {_hostIp}";
         ConnectionStatusText.Text = $"TLS · {_hostIp}:5000 (Đang kết nối...)";
@@ -246,6 +265,14 @@ public partial class ControllerWindow : Window
 
     private void OnControlMessage(ProtocolMessage message)
     {
+        if (message.Type == MessageType.Chat)
+        {
+            // US25: nguyên payload UTF-8, KHÔNG tách dấu '|'.
+            string text = message.GetText();
+            Dispatcher.InvokeAsync(() => HandleIncomingChat(text));
+            return;
+        }
+
         if (HostScreenInfo.TryParse(message, out HostScreenInfo info))
         {
             Dispatcher.InvokeAsync(() =>
@@ -257,6 +284,81 @@ public partial class ControllerWindow : Window
                 UpdateMonitorChoices(info);
             });
         }
+    }
+
+    private void HandleIncomingChat(string text)
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        _chatMessages.Add(new ChatMessageItem("Host", text, DateTime.Now, isFromSelf: false));
+        if (_chatWindow is not { IsVisible: true })
+        {
+            SetChatUnread(true);
+        }
+    }
+
+    private void SetChatUnread(bool hasUnread)
+    {
+        _chatHasUnread = hasUnread;
+        if (hasUnread)
+        {
+            _chatBlinkVisible = true;
+            ChatUnreadBadge.Visibility = Visibility.Visible;
+            if (!_chatBlinkTimer.IsEnabled)
+            {
+                _chatBlinkTimer.Start();
+            }
+        }
+        else
+        {
+            _chatBlinkTimer.Stop();
+            _chatBlinkVisible = false;
+            ChatUnreadBadge.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OnChatClick(object sender, RoutedEventArgs e)
+    {
+        if (_client?.Status != ControllerConnectionStatus.Connected)
+        {
+            MessageBox.Show(
+                this,
+                "Hãy kết nối và xác thực với Host trước khi mở Chat.",
+                "Chưa kết nối",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        SetChatUnread(false);
+        if (_chatWindow is null)
+        {
+            _chatWindow = new ChatWindow($"Chat với Host ({_hostIp})", _chatMessages, SendChatAsync)
+            {
+                Owner = this
+            };
+        }
+
+        if (!_chatWindow.IsVisible)
+        {
+            _chatWindow.Show();
+        }
+
+        _chatWindow.Activate();
+    }
+
+    private async Task SendChatAsync(string text)
+    {
+        if (_client is not { Status: ControllerConnectionStatus.Connected } client)
+        {
+            throw new InvalidOperationException("Chưa kết nối với Host.");
+        }
+
+        await client.SendAsync(ProtocolMessage.FromText(MessageType.Chat, text), _lifetime.Token);
+        _chatMessages.Add(new ChatMessageItem("Bạn", text, DateTime.Now, isFromSelf: true));
     }
 
     // ---------- US28 (TV2): chọn màn hình của Host ----------
@@ -491,6 +593,9 @@ public partial class ControllerWindow : Window
         _sharedDirectoryWindow = null;
         _fileTransferWindow?.Close();
         _fileTransferWindow = null;
+        SetChatUnread(false);
+        _chatWindow?.ForceClose();
+        _chatWindow = null;
         _sessionToken = null;
         if (_processClient is not null)
         {

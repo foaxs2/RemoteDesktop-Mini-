@@ -8,14 +8,31 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US20` — Chế độ Toàn màn hình (`F11`) & hoàn thiện Toolbar `ControllerWindow`
-* **Nhánh Git hiện tại:** `feature/US20-toolbar-fullscreen`
-* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Warning, 0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`282/282 passed`)
-* **Bước tiếp theo khi mở phiên mới:** Tạo PR merge `feature/US20-toolbar-fullscreen` → `develop`, sau đó chuyển sang Sprint 3 (`US25` — Chat).
+* **US đang làm / vừa xong:** Vừa triển khai `US25` — Chat hai chiều (`ChatWindow`, nút Chat + chấm đỏ nhấp nháy trên `ControllerWindow` & `HostWindow`, `HostServer.SendToActiveSessionAsync`, `ChatTests.cs`) — **chờ chạy `dotnet build` / `dotnet test` trên máy thật & kiểm thử tay**
+* **Nhánh Git hiện tại:** `feature/US25-chat`
+* **Trạng thái Build / Test:** Chưa xác minh được trong sandbox (bị chặn quyền đọc `.gitconfig` và NuGet cache `System.Drawing.Common` ngoài thư mục kết nối). Cần người dùng chạy `dotnet build` và `dotnet test` trên PowerShell cá nhân.
+* **Bước tiếp theo khi mở phiên mới:** Chạy `dotnet build` & `dotnet test`, kiểm thử tay `US25` (1 hoặc 2 máy), commit/push tạo PR vào `develop`; sau đó sang `US26` (Clipboard & `TYPE_TEXT`).
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US25 — Chat hai chiều (`CHAT`)
+
+* **Ngày:** `2026-12-24`
+* **US / Nhánh:** `US25` (`feature/US25-chat`)
+* **Đã hoàn thành:**
+  * [`src/RemoteDesktop.App/Views/Panels/ChatWindow.xaml`](../../src/RemoteDesktop.App/Views/Panels/ChatWindow.xaml) & [`ChatWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/Panels/ChatWindow.xaml.cs) (mới): Cửa sổ chat hai chiều Fluent Light riêng biệt trong `Views/Panels/`, hiển thị người gửi, nội dung nguyên bản UTF-8 (không cắt dấu `|`), mốc giờ `HH:mm`, kiểm tra giới hạn `16 KB` UTF-8 trước khi gửi, nhấn `Enter` để gửi (`Shift+Enter` xuống dòng), đóng cửa sổ chỉ ẩn để giữ lịch sử trong suốt phiên.
+  * [`src/RemoteDesktop.Host/Server/HostServer.cs`](../../src/RemoteDesktop.Host/Server/HostServer.cs): Bổ sung `SendToActiveSessionAsync(ProtocolMessage, CancellationToken)` để Host gửi gói `CHAT` xuống Controller đang giữ phiên (không sửa `RemoteDesktop.Core`).
+  * [`src/RemoteDesktop.App/Views/ControllerWindow.xaml`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml) & [`ControllerWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/ControllerWindow.xaml.cs): Gắn nút **Chat** mở `ChatWindow`, nhận `MessageType.Chat` nguyên payload, bật **chấm đỏ nhấp nháy** (`ChatUnreadBadge`) khi có tin nhắn mới lúc cửa sổ chat đang đóng, dọn sạch khi ngắt kết nối.
+  * [`src/RemoteDesktop.App/Views/HostWindow.xaml`](../../src/RemoteDesktop.App/Views/HostWindow.xaml) & [`HostWindow.xaml.cs`](../../src/RemoteDesktop.App/Views/HostWindow.xaml.cs): Thêm nút **Chat** + chấm đỏ nhấp nháy (`HostChatUnreadBadge`) trên Top Bar, định tuyến gói `MessageType.Chat`, đóng và xóa lịch sử khi kết thúc phiên.
+  * [`src/RemoteDesktop.Tests/ChatTests.cs`](../../src/RemoteDesktop.Tests/ChatTests.cs) (mới, 3 test): Kiểm tra round-trip `CHAT` hai chiều qua TCP loopback (giữ nguyên dấu `|` và tiếng Việt), `SendToActiveSessionAsync` trả `false` khi chưa có phiên, và từ chối gói `CHAT` vượt quá `16 KB`.
+* **Kết quả kiểm thử tự động:** Chưa chạy xanh trong sandbox do môi trường sandbox chặn quyền truy cập `.dotnet\10.0.401.toolpath.sentinel`, `.gitconfig` và NuGet cache (`System.Drawing.Common` báo `CS1069` ở `ScreenCaptureService.cs` / `VideoStreamServer.cs`). Cần chạy lại trực tiếp trên máy cá nhân.
+* **Cần thành viên tự kiểm tra (Manual, 1 máy loopback hoặc 2 máy LAN):**
+  1. Chạy `dotnet build RemoteDesktopMini.sln --configuration Release` và `dotnet test RemoteDesktopMini.sln --configuration Release` để xác nhận `0 Error(s)` và toàn bộ test (kể cả 3 test mới trong `ChatTests.cs`) đều `Passed`.
+  2. Kết nối Controller ↔ Host, mở **Chat** ở cả hai bên và gửi tin nhắn chứa tiếng Việt có dấu + ký tự `|` (ví dụ: `Xin chào | đồ án RemoteDesktop`) — xác nhận cả 2 bên nhận đúng nguyên văn và hiển thị giờ `HH:mm`.
+  3. Đóng cửa sổ `ChatWindow` trên Controller (hoặc Host), gửi tin từ bên còn lại → xác nhận nút **Chat** hiện **chấm đỏ nhấp nháy**; mở lại **Chat** → chấm đỏ tắt và lịch sử tin nhắn vẫn còn nguyên.
+* **Ghi chú / Việc còn dở (nếu có):** Chưa xác nhận `dotnet build`/`dotnet test` ngoài sandbox.
 
 ### US20 — Toolbar `ControllerWindow` & Chế độ Toàn màn hình (`F11`)
 
