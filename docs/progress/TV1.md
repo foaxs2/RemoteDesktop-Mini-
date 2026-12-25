@@ -8,14 +8,26 @@
 
 ## Trạng thái hiện tại (Cập nhật mới nhất ở trên cùng)
 
-* **US đang làm / vừa xong:** Vừa hoàn thành `US15` (Khóa IP 60s sau 5 lần sai mật khẩu, giới hạn 1 phiên hoạt động `BUSY`, tự dọn tài nguyên khi mất `PING` quá 15s, ngắt kết nối chủ động gửi `DISCONNECT|<lý do>`) — chờ test tay trên app WPF & tạo PR vào `develop`
-* **Nhánh Git hiện tại:** `feature/US15-session-security`
-* **Trạng thái Build / Test:** `dotnet build RemoteDesktopMini.sln -c Release` (0 Warning, 0 Error) · `dotnet test -c Release` (261/261 passed; US15 10/10)
-* **Bước tiếp theo khi mở phiên mới:** Chạy kiểm thử thủ công US15 trên app WPF, commit/push tạo PR vào `develop`; sau đó sang `US30` / `US32`.
+* **US đang làm / vừa xong:** Đã hoàn thành `US30` (Nghiệm thu / kiểm thử chéo thực tế trên 2 máy cho các chức năng đã triển khai; không liệt kê tính năng màn hình phụ `US28` trong báo cáo)
+* **Nhánh Git hiện tại:** `develop`
+* **Trạng thái Build / Test:** Đã hoàn thành kiểm thử thủ công 2 máy cho các chức năng chính (`US03`–`US29`, trừ `US28`).
+* **Bước tiếp theo khi mở phiên mới:** TV3 thực hiện `US31` (Publish `RemoteDesktopMini.exe` single-file, `HUONG-DAN.txt`, Release `v1.0`); TV1 hoàn thiện `US32` (Báo cáo, slide & kịch bản demo).
 
 ---
 
 ## Nhật ký bàn giao theo từng US
+
+### US30 — Nghiệm thu & Kiểm thử chéo (QA/UAT)
+
+* **Ngày:** `2026-12-25`
+* **US / Nhánh:** `US30` (`develop`)
+* **Đã hoàn thành:**
+  * Kiểm thử chéo thực tế toàn bộ các chức năng đã triển khai trên 2 máy Windows (kết nối, xác thực, hộp thoại 30s, TLS/TOFU, bảo mật phiên `US15`, overlay/log, màn hình, chuột, bàn phím, toàn màn hình, tối ưu độ trễ, dirty rect & chất lượng, tiến trình/kill, chụp ảnh gốc, nguồn, truyền/tải file kênh `5002`, chat, clipboard/`TYPE_TEXT`, auto-reconnect).
+  * Chốt phạm vi báo cáo: **không liệt kê** tính năng đa màn hình (`US28`) trong báo cáo cuối kỳ.
+* **Kết quả kiểm thử:** Hoàn thành (Pass kiểm thử thủ công 2 máy; không phát sinh lỗi chặn release).
+* **Ghi chú / Việc còn dở:** Sẵn sàng chuyển sang `US31` (TV3 đóng gói & tạo GitHub Release `v1.0`) và `US32` (TV1 hoàn thiện báo cáo & slide).
+
+---
 
 ### US15 — Bảo mật phiên: Khóa IP 60s, giới hạn 1 phiên (`BUSY`), timeout `PING` 15s và `DISCONNECT`
 
