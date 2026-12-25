@@ -54,6 +54,8 @@ public partial class ControllerWindow : Window
     private string? _sessionToken;
     private HostScreenInfo? _hostScreen;
     private int _wheelRemainder;
+    private readonly AutoReconnectService _autoReconnect = new();
+    private bool _reconnecting;
 
     public ControllerWindow(string hostIp, string password)
     {
@@ -661,6 +663,165 @@ public partial class ControllerWindow : Window
         FpsText.Text = "FPS: --";
         BandwidthText.Text = "-- KB/s";
         PingText.Text = "Ping: -- ms";
+
+        if (!_reconnecting && _sessionToken is not null && AutoReconnectService.ShouldAutoReconnect(message))
+        {
+            _ = RunAutoReconnectAsync();
+        }
+    }
+
+    private async Task RunAutoReconnectAsync()
+    {
+        if (_closing || _reconnecting)
+        {
+            return;
+        }
+
+        _reconnecting = true;
+        _mouse?.ReleaseAll();
+        ScreenView.ReleaseAllKeys();
+        ReconnectOverlay.Visibility = Visibility.Visible;
+        ReconnectSubtitleText.Text = "Vui lòng chờ hoặc kiểm tra kết nối mạng LAN / Wi-Fi.";
+
+        try
+        {
+            bool reconnected = await _autoReconnect.TryReconnectAsync(
+                async (_, ct) =>
+                {
+                    await ResetConnectionsForReconnectAsync();
+                    return await ConnectAndStreamInternalAsync(showFatalError: false, ct);
+                },
+                (attempt, max) => Dispatcher.InvokeAsync(() =>
+                {
+                    if (!_closing)
+                    {
+                        string text = AutoReconnectService.FormatRetryMessage(attempt, max);
+                        ReconnectStatusText.Text = text;
+                        ConnectionStatusText.Text = text;
+                    }
+                }),
+                _lifetime.Token);
+
+            if (_closing)
+            {
+                return;
+            }
+
+            if (reconnected)
+            {
+                ReconnectOverlay.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                string failedText = $"Không thể kết nối lại sau {_autoReconnect.MaxAttempts} lần thử.";
+                ReconnectStatusText.Text = failedText;
+                ReconnectSubtitleText.Text = "Bạn có thể đóng phiên và kết nối lại thủ công.";
+                ConnectionStatusText.Text = failedText;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            _reconnecting = false;
+        }
+    }
+
+    private async Task ResetConnectionsForReconnectAsync()
+    {
+        if (_mouse is not null)
+        {
+            await _mouse.DisposeAsync();
+            _mouse = null;
+        }
+
+        if (_processClient is not null)
+        {
+            await _processClient.DisposeAsync();
+            _processClient = null;
+        }
+
+        _screenshotClient = null;
+        _powerClient = null;
+
+        if (_frameReceiver is not null)
+        {
+            await _frameReceiver.DisposeAsync();
+            _frameReceiver = null;
+        }
+
+        if (_client is not null)
+        {
+            await _client.DisposeAsync();
+            _client = null;
+        }
+    }
+
+    private async Task<bool> ConnectAndStreamInternalAsync(bool showFatalError, CancellationToken token)
+    {
+        _client = new ControllerClient(_transportFactory);
+        _processClient = new RemoteProcessClient(_client);
+        _screenshotClient = new RemoteScreenshotClient(_client);
+        _powerClient = new RemotePowerClient(_client);
+        _client.StatusChanged += (_, e) => Dispatcher.InvokeAsync(() => ShowStatus(e.Status, e.ErrorMessage));
+        _client.PingUpdated += ping => Dispatcher.InvokeAsync(() => PingText.Text = $"Ping: {ping} ms");
+        _client.ConnectionError += message => Dispatcher.InvokeAsync(() => OnConnectionLost(message));
+        _client.MessageReceived += OnControlMessage;
+
+        ControllerClient client = _client;
+        _mouse = new RemoteMouseInput((message, ct) => client.SendAsync(message, ct));
+
+        string sessionToken;
+        try
+        {
+            await _client.ConnectAsync(_hostIp, ControllerClient.DefaultPort, token);
+            sessionToken = await _client.AuthenticateAsync(_password, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or IOException or ArgumentException)
+        {
+            if (showFatalError)
+            {
+                ShowFatalError(ex.Message);
+            }
+
+            return false;
+        }
+
+        _sessionToken = sessionToken;
+        await SendQualityAsync();
+
+        _frameReceiver = new FrameReceiver(_transportFactory);
+        _frameReceiver.FrameReady += OnFrameReady;
+        _frameReceiver.MetricsUpdated += metrics => Dispatcher.InvokeAsync(() => UpdateStreamMetrics(metrics));
+        _frameReceiver.Disconnected += reason => Dispatcher.InvokeAsync(() =>
+        {
+            if (!_closing)
+            {
+                ConnectionStatusText.Text = $"Kênh hình: {reason}";
+                FpsText.Text = "FPS: 0";
+                BandwidthText.Text = "0.0 KB/s";
+            }
+        });
+
+        try
+        {
+            await _frameReceiver.StartAsync(_hostIp, FrameReceiver.DefaultPort, sessionToken, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or IOException)
+        {
+            ConnectionStatusText.Text = ex.Message;
+        }
+
+        return true;
     }
 
     private void ShowFatalError(string message)
@@ -752,6 +913,15 @@ public partial class ControllerWindow : Window
         {
             e.Handled = true;
             ToggleFullscreen();
+            return;
+        }
+
+        // US29: phím tắt Ctrl+Shift+S để chụp ảnh màn hình gốc nhanh.
+        if (e.Key == Key.S &&
+            (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            e.Handled = true;
+            OnScreenshotClick(this, new RoutedEventArgs());
             return;
         }
 

@@ -200,7 +200,41 @@
 
     <!-- Hàng 1: Main Viewport -->
     <Border x:Name="ViewportBorder" Grid.Row="1" Background="#0F172A" Padding="16">
-      <controls:RemoteScreenView x:Name="ScreenView" />
+      <Grid>
+        <controls:RemoteScreenView x:Name="ScreenView" />
+
+        <!-- US29: lớp phủ tự động kết nối lại -->
+        <Border x:Name="ReconnectOverlay"
+                Background="#CC0F172A"
+                Visibility="Collapsed">
+          <Border Background="#1E293B"
+                  BorderBrush="#334155"
+                  BorderThickness="1"
+                  CornerRadius="12"
+                  Padding="28,22"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center">
+            <StackPanel HorizontalAlignment="Center">
+              <TextBlock x:Name="ReconnectStatusText"
+                         Text="Mất kết nối, đang thử lại (1/3)..."
+                         Foreground="#F8FAFC"
+                         FontSize="16"
+                         FontWeight="SemiBold"
+                         HorizontalAlignment="Center" />
+              <TextBlock x:Name="ReconnectSubtitleText"
+                         Text="Vui lòng chờ hoặc kiểm tra kết nối mạng LAN / Wi-Fi."
+                         Foreground="#CBD5E1"
+                         FontSize="12"
+                         Margin="0,8,0,16"
+                         HorizontalAlignment="Center" />
+              <Button Content="Đóng phiên"
+                      Style="{StaticResource DangerToolbarButtonStyle}"
+                      HorizontalAlignment="Center"
+                      Click="OnDisconnectClick" />
+            </StackPanel>
+          </Border>
+        </Border>
+      </Grid>
     </Border>
 
     <!-- Hàng 2: Bottom StatusBar -->
