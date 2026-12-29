@@ -21,6 +21,21 @@
 
 ## Nhật ký bàn giao theo từng US
 
+### US31 — Đóng gói bàn giao `RemoteDesktopMini.exe` & `HUONG-DAN.txt`
+
+* **Ngày:** `2026-12-28`
+* **US / Nhánh:** `US31` (`feature/US31-publish-release`)
+* **Đã hoàn thành:**
+  * [`src/RemoteDesktop.App/RemoteDesktop.App.csproj`](../../src/RemoteDesktop.App/RemoteDesktop.App.csproj): Cấu hình `<AssemblyName>RemoteDesktopMini</AssemblyName>` để xuất đúng tên `RemoteDesktopMini.exe`.
+  * [`HUONG-DAN.txt`](../../HUONG-DAN.txt): Hướng dẫn chạy, mở Windows Firewall cổng `5000–5002`, đối chiếu vân tay SHA-256 (TOFU) và lưu ý bảo mật.
+  * Kiểm chứng lệnh `dotnet publish src/RemoteDesktop.App/RemoteDesktop.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true` tạo thành công `src/RemoteDesktop.App/bin/Release/net8.0-windows/win-x64/publish/RemoteDesktopMini.exe`.
+* **Kết quả kiểm thử tự động:** `dotnet build RemoteDesktopMini.sln --configuration Release` (0 Error) · `dotnet test RemoteDesktopMini.sln --configuration Release --no-build` (`296/296 passed`) · `dotnet publish` (OK)
+* **Cần thành viên tự kiểm tra (Manual):**
+  1. Copy `RemoteDesktopMini.exe` (trong `src\RemoteDesktop.App\bin\Release\net8.0-windows\win-x64\publish\`) và `HUONG-DAN.txt` sang một máy Windows 10/11 sạch (không cần cài .NET SDK) để chạy thử.
+  2. Kiểm tra lại không có file `.pfx`, `.p12`, `known_hosts.json` hay mật khẩu nào bị đóng gói/commit kèm.
+  3. Tạo GitHub Release `v1.0` và đính kèm `RemoteDesktopMini.exe` + `HUONG-DAN.txt`.
+* **Ghi chú / Việc còn dở (nếu có):** Không.
+
 ### US29 — Tự động kết nối lại (`AutoReconnectService`) & Hoàn thiện UX
 
 * **Ngày:** `2026-12-24`

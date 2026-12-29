@@ -1,0 +1,42 @@
+============================================================
+HƯỚNG DẪN SỬ DỤNG REMOTEDESKTOPMINI (v1.0)
+============================================================
+
+1. YÊU CẦU HỆ THỐNG
+- Windows 10 hoặc Windows 11 (64-bit / x64).
+- Không cần cài đặt thêm .NET Runtime (đã đóng gói sẵn trong RemoteDesktopMini.exe).
+- Hai máy tính (Host và Controller) kết nối cùng mạng LAN / Wi-Fi / Hotspot điện thoại.
+
+2. MỞ CỔNG FIREWALL TRÊN MÁY HOST (BẮT BUỘC)
+Nếu Windows Defender Firewall chặn kết nối từ máy khác, hãy mở 3 cổng TCP:
+- 5000: Kênh điều khiển (xác thực, chuột, phím, hệ thống, chat, clipboard)
+- 5001: Kênh truyền hình ảnh màn hình
+- 5002: Kênh truyền tệp tin
+
+Lệnh PowerShell (chạy bằng quyền Administrator trên máy Host):
+  New-NetFirewallRule -DisplayName "RemoteDesktopMini" -Direction Inbound -Protocol TCP -LocalPort 5000,5001,5002 -Action Allow
+
+3. CÁCH CHẠY & KẾT NỐI
+Bước 1 (Trên máy bị điều khiển - Host):
+- Chạy file RemoteDesktopMini.exe -> chọn "Mở chế độ Host".
+- Ghi lại: Địa chỉ IP LAN, Mật khẩu phiên (6 ký tự) và Vân tay chứng chỉ TLS (SHA-256).
+
+Bước 2 (Trên máy điều khiển - Controller):
+- Chạy file RemoteDesktopMini.exe -> chọn "Mở chế độ Controller".
+- Nhập Địa chỉ IP LAN và Mật khẩu phiên 6 ký tự -> bấm "Kết nối".
+
+Bước 3 (Đối chiếu vân tay SHA-256 - TOFU):
+- Lần đầu kết nối tới một máy Host mới, hộp thoại "Xác nhận chứng chỉ bảo mật" sẽ hiện ra.
+- Hãy đối chiếu chuỗi vân tay SHA-256 hiển thị trên Controller với chuỗi trên màn hình Host.
+- Nếu trùng khớp -> bấm "Tin cậy & Tiếp tục".
+- Nếu thấy cảnh báo vân tay thay đổi bất thường -> Hủy kết nối ngay để tránh rủi ro MITM.
+
+Bước 4 (Xác nhận trên Host):
+- Máy Host hiện hộp thoại "Yêu cầu điều khiển" (tự động từ chối sau 30 giây).
+- Chủ máy Host bấm "Cho phép" để bắt đầu phiên điều khiển.
+
+4. LƯU Ý BẢO MẬT
+- Chứng chỉ TLS tự ký (host_cert.pfx) và danh sách máy tin cậy (known_hosts.json)
+  được lưu cục bộ tại %LocalAppData%\RemoteDesktopMini\, không chia sẻ ra ngoài.
+- Nhật ký phiên được ghi tại thư mục logs\session-yyyy-MM-dd.log cạnh file thực thi.
+============================================================
